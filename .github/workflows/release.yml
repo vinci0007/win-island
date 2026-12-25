@@ -1,0 +1,72 @@
+name: Windows x64 build and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Extract the pinned portable compiler and C++/WinRT headers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Join-Path $env:RUNNER_TEMP 'windhawk_setup_offline.exe'
+          $dest = Join-Path $env:RUNNER_TEMP 'build-toolchain'
+          curl.exe --fail --location --retry 3 --output $setup 'https://github.com/ramensoftware/windhawk/releases/download/v1.7.3/windhawk_setup_offline.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne '4d93016570f982326eebdfc9068e924ff21f6448534ea32672bb4c1d52a8193b') { throw 'Unexpected installer digest' }
+          $p = Start-Process -FilePath $setup -ArgumentList '/S','/PORTABLE',"/D=$dest" -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or !(Test-Path "$dest/Compiler/bin/clang++.exe")) { throw 'Portable compiler not found' }
+          "WIN_ISLAND_COMPILER=$dest/Compiler" >> $env:GITHUB_ENV
+      - name: Compile the release, run offline regressions and package
+        run: python -u scripts/build.py --cycles 100
+      - name: Smoke test the extracted ZIP
+        shell: pwsh
+        run: |
+          $zip = Get-Item dist/*.zip
+          $out = Join-Path $env:RUNNER_TEMP 'smoke test'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $out
+          $exe = Get-Item "$out/win-island.exe"
+          if ($exe.VersionInfo.ProductVersion -ne (Get-Content VERSION -Raw).Trim()) { throw 'Wrong EXE version' }
+          $proc = Start-Process $exe.FullName -ArgumentList '--self-test' -PassThru -Wait
+          if ($proc.ExitCode -ne 0 -or !(Test-Path "$out/data/settings.json")) { throw 'Package smoke test failed' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: win-island-x64
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: win-island-x64
+      - name: Publish the exact tested archive and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check --strict *.sha256
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Win Island $GITHUB_REF_NAME" \
+            --notes 'Windows x64 · 下载 ZIP 后完整解压，运行 win-island.exe。 / Extract the ZIP and run win-island.exe. Unsigned portable build. MIT derivative of devcode90/Dynamic-Island-for-Windows.' \
+            *.zip *.sha256

@@ -1,0 +1,26 @@
+1 VERSIONINFO
+FILEVERSION @NUMERIC@
+PRODUCTVERSION @NUMERIC@
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0
+FILEOS 0x40004L
+FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "Win Island\0"
+            VALUE "FileVersion", "@VERSION@\0"
+            VALUE "InternalName", "win-island\0"
+            VALUE "OriginalFilename", "win-island.exe\0"
+            VALUE "ProductName", "Win Island\0"
+            VALUE "ProductVersion", "@VERSION@\0"
+            VALUE "LegalCopyright", "Copyright (c) 2026 devcode90, vinci0007 and contributors. MIT.\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

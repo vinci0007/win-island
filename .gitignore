@@ -7,3 +7,21 @@ desktop-live-overlay.wh.cpp
 
 # Local clang compile-check harness (scripts + build artifacts)
 .kiro-build/
+
+# Local builds, logs and runtime data
+.build/
+build/
+dist/
+data/
+*.log
+*.exe
+*.dll
+*.zip
+*.obj
+*.pdb
+*.bmp
+.env*
+__pycache__/
+.vs/
+.vscode/
+.idea/
