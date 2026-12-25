@@ -15,10 +15,9 @@ constexpr UINT kUiSyncDone=WM_APP+321;
 enum class UiRole { Note, Label, Input, Combo, Color, Switch, Action, List };
 constexpr int kUiWeatherModule=370,kUiTransferModule=371,kUiClipboardModule=372;
 constexpr int kUiHolidayTab=338,kUiCatalogEnable=360,kUiCatalogDisable=361,kUiCatalogStatus=362;
-constexpr int kUiPillZMode=380,kUiOverlapHideMode=381,kUiPillTopOpacity=382;
+constexpr int kUiPillZMode=380,kUiOverlapHideMode=381,kUiPillTransparency=382,kUiStartup=383,kUiIdleHide=384,kUiGlobalFont=385,kUiVersion=386;
 constexpr UiTabOption kUiPillZModes[]={{L"自动：有重叠时让前台软件优先，鼠标悬停时置顶",L"auto"},{L"置顶：始终显示在其他窗口上方",L"topmost"},{L"重叠时自动隐藏",L"hide-overlap"}};
 constexpr UiTabOption kUiOverlapHideModes[]={{L"全部收起",L"all"},{L"只隐藏主胶囊信息",L"main-info"},{L"只隐藏媒体信息",L"media-info"}};
-constexpr UiTabOption kUiPillOpacities[]={{L"100%",L"100"},{L"90%",L"90"},{L"85%",L"85"},{L"80%",L"80"},{L"70%",L"70"},{L"60%",L"60"},{L"50%",L"50"},{L"35%",L"35"}};
 constexpr UiTabOption kUiContents[]={{L"节日倒计时",L"holiday"},{L"时间行",L"time"},{L"天气",L"weather"},{L"硬件",L"hardware"},{L"总网速",L"network"},{L"传输任务（不是总网速）",L"transfer"}};
 constexpr UiTabOption kUiTimeFields[]={{L"不显示",L"none"},{L"时间",L"time"},{L"公历日期",L"date"},{L"星期",L"weekday"},{L"农历 · 干支年-月-日",L"lunar"},{L"公历节日",L"holiday"},{L"农历节日",L"lunar-holiday"},{L"法定节日",L"legal-holiday"}};
 struct UiItem {
@@ -34,7 +33,8 @@ struct SettingsUiState{
     HWND hwnd=nullptr,viewport=nullptr;HFONT font=nullptr,titleFont=nullptr,headerFont=nullptr;HBRUSH background=nullptr,panel=nullptr;
     HFONT iconFont=nullptr,smallFont=nullptr;HBRUSH input=nullptr;int page=0;bool english=false;
     HMODULE theme=nullptr;int scrollY=0,building=-1,column=0,row=0;bool updating=true,closing=false;HANDLE syncThread=nullptr;
-    bool orderDirty=false, modeDirty=false, holdDirty=false;
+    bool orderDirty=false, modeDirty=false, holdDirty=false, idleDirty=false, startupInitial=false;
+    std::vector<std::wstring> fonts;
     WNDPROC appListPreviousProc=nullptr;
     Settings model;std::vector<UiItem> items;std::vector<UiAppEntry> apps;std::vector<UiMediaEntry> mediaSources;
     std::array<UiCategory,11> categories{{
@@ -43,7 +43,7 @@ struct SettingsUiState{
         {L"节日与重要日期",L"倒计时、地区节日、自定义日期与联网同步"},{L"媒体与音乐可视化",L"主信息保留、媒体来源、真实频谱样式"},
         {L"歌词排版与颜色",L"上句 / 当前 / 下句颜色，长句滚动或胶囊加宽"},{L"通知与软件来源",L"发现后默认允许，按精确名称屏蔽"},
         {L"展开行为与卡片顺序",L"离岛倒计时，卡片排序"},{L"媒体来源顺序",L"刷新已发现来源与保存选择顺序"},
-        {L"窗口层级与重叠",L"自动让出层级、置顶透明度或重叠时隐藏"}}};
+        {L"窗口层级与重叠",L"窗口层级、通用透明度与重叠时隐藏"}}};
 };
 SettingsUiState g_settingsUi;
 #include "dynamic-island-settings-strings.inc"
@@ -116,7 +116,7 @@ std::wstring UiSettingString(PCWSTR key,PCWSTR fallback=L""){auto value=GetStrin
 bool UiBool(PCWSTR key,bool fallback){std::lock_guard lock(g_portSettingsMutex);const auto* v=g_portSettingsJson.Get(PortUtf8(key));if(!v)return fallback;if(v->type==SharedJson::Json::Type::Bool)return v->b;if(v->type==SharedJson::Json::Type::Number)return v->num!=0;return fallback;}
 Settings UiReadModel(){
     Settings m;m.language=UiSettingString(L"Modules.Language",L"zh");m.weatherCity=UiSettingString(L"Modules.WeatherCity",L"Shanghai");
-    m.fontFamily=GetStringSettingCopy(L"Appearance.FontFamily");m.notchStyle=UiSettingString(L"Appearance.ShapeStyle",L"notch")==L"notch";
+    m.fontFamily=GetStringSettingWithFallback(L"Themes.FontFamily",L"Appearance.FontFamily");m.notchStyle=UiSettingString(L"Appearance.ShapeStyle",L"notch")==L"notch";
     m.hardwareMonitorInPill=UiBool(L"Modules.HardwareMonitorInPill",false);
     m.mainPillHardwareCpu=UiBool(L"Modules.MainPillHardwareCpu",m.hardwareMonitorInPill);m.mainPillHardwareRam=UiBool(L"Modules.MainPillHardwareRam",m.hardwareMonitorInPill);
     m.mainPillHardwareGpu=UiBool(L"Modules.MainPillHardwareGpu",false);m.mainPillHardwareDisk=UiBool(L"Modules.MainPillHardwareDisk",false);
@@ -140,7 +140,7 @@ Settings UiReadModel(){
     for(size_t i=0;i<kPillTextColumnCount;++i){auto& style=m.mainPillColumnStyles[i];const auto col=static_cast<PillTextColumn>(i);style.fontFamily=GetStringSettingCopy(MainPillStyleKey(col,L"FontFamily").c_str());
         style.fontSizePt=ClampInt(PortGetIntSetting(MainPillStyleKey(col,L"FontSizePt").c_str(),10),6,32);style.lineSpacingPx=ClampInt(PortGetIntSetting(MainPillStyleKey(col,L"LineSpacingPx").c_str(),10),0,32);}
     m.expandOnHover=Wh_GetIntValue(L"ExpandOnHoverOverride",-1)>=0?Wh_GetIntValue(L"ExpandOnHoverOverride",-1)!=0:UiBool(L"Behavior.ExpandOnHover",true);
-    m.expandHoldSeconds=ClampInt(PortGetIntSetting(L"Behavior.ExpandHoldSeconds",5),1,30);m.expandedTabOrder=UiSettingString(L"Modules.ExpandedTabOrder",m.expandedTabOrder.c_str());
+    m.expandHoldSeconds=ClampInt(PortGetIntSetting(L"Behavior.ExpandHoldSeconds",3),0,30);m.autoHideIdleSeconds=PortGetIntSetting(L"Behavior.AutoHideIdleSeconds",0);m.expandedTabOrder=UiSettingString(L"Modules.ExpandedTabOrder",m.expandedTabOrder.c_str());
     m.notificationBanners=UiBool(L"Modules.NotificationBanners",true);m.mainPillMediaSourceOrder=PortGetStringArraySetting(L"Modules.MainPillMediaSourceOrder");
     const auto spectrum=UiSettingString(L"Appearance.SpectrumStyle",L"bars");m.spectrumStyle=spectrum==L"orb"?SpectrumStyle::Orb:spectrum==L"plasma"?SpectrumStyle::Plasma:spectrum==L"led"?SpectrumStyle::Led:SpectrumStyle::Bars;
     LoadMainPillConfiguration(m);if(m.mainPillUnifiedStyle)for(auto& column:m.mainPillColumns)column.style=m.mainPillUnifiedTextStyle;
@@ -206,13 +206,36 @@ void UiCombo(HWND root,int id,PCWSTR label,const UiTabOption* options,size_t cou
 }
 std::wstring UiComboValue(HWND root,int id,PCWSTR fallback=L""){const auto n=UiSend(root,id,CB_GETCURSEL);const auto p=n>=0?UiSend(root,id,CB_GETITEMDATA,n):CB_ERR;return p!=CB_ERR&&p?reinterpret_cast<PCWSTR>(p):fallback;}
 void UiSelectCombo(HWND root,int id,std::wstring_view token){const auto count=UiSend(root,id,CB_GETCOUNT);for(int i=0;i<count;++i){auto* value=reinterpret_cast<PCWSTR>(UiSend(root,id,CB_GETITEMDATA,i));if(value&&value!=reinterpret_cast<PCWSTR>(CB_ERR)&&token==value){UiSend(root,id,CB_SETCURSEL,i);return;}}UiSend(root,id,CB_SETCURSEL,0);}
+int CALLBACK UiCollectFont(const LOGFONTW* lf,const TEXTMETRICW*,DWORD type,LPARAM data){
+    if(type==TRUETYPE_FONTTYPE&&lf->lfFaceName[0])reinterpret_cast<std::vector<std::wstring>*>(data)->emplace_back(lf->lfFaceName);
+    return 1;
+}
+void UiFont(HWND root,int id,PCWSTR label,const std::wstring& selected,int& y){
+    if(g_settingsUi.fonts.empty()){
+        HDC dc=GetDC(root);LOGFONTW query{};query.lfCharSet=DEFAULT_CHARSET;
+        EnumFontFamiliesExW(dc,&query,UiCollectFont,reinterpret_cast<LPARAM>(&g_settingsUi.fonts),0);ReleaseDC(root,dc);
+        std::sort(g_settingsUi.fonts.begin(),g_settingsUi.fonts.end(),[](const auto& a,const auto& b){return _wcsicmp(a.c_str(),b.c_str())<0;});
+        g_settingsUi.fonts.erase(std::unique(g_settingsUi.fonts.begin(),g_settingsUi.fonts.end(),[](const auto& a,const auto& b){return EqualsNoCase(a,b);}),g_settingsUi.fonts.end());
+    }
+    auto h=UiComboField(root,id,label,y);auto& item=g_settingsUi.items.back();
+    item.options.push_back({L"系统默认 / 跟随全局",L""});const auto first=SendMessageW(h,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(UiTr(L"系统默认 / 跟随全局")));SendMessageW(h,CB_SETITEMDATA,first,reinterpret_cast<LPARAM>(L""));
+    int choice=0;
+    for(const auto& font:g_settingsUi.fonts){const auto n=SendMessageW(h,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(font.c_str()));SendMessageW(h,CB_SETITEMDATA,n,reinterpret_cast<LPARAM>(font.c_str()));item.options.push_back({font.c_str(),font.c_str()});if(EqualsNoCase(font,selected))choice=static_cast<int>(item.options.size()-1);}
+    SendMessageW(h,CB_SETCURSEL,choice,0);
+}
+std::wstring UiFontValue(HWND root,int id){const auto n=UiSend(root,id,CB_GETCURSEL);const auto v=n>=0?UiSend(root,id,CB_GETITEMDATA,n):CB_ERR;return v==CB_ERR||!v?L"":std::wstring(reinterpret_cast<PCWSTR>(v));}
+void UiSelectFont(HWND root,int id,std::wstring_view family){auto h=UiItemWindow(root,id);for(int i=0,n=static_cast<int>(SendMessageW(h,CB_GETCOUNT,0,0));i<n;++i){const auto v=SendMessageW(h,CB_GETITEMDATA,i,0);if(v!=CB_ERR&&family==reinterpret_cast<PCWSTR>(v)){SendMessageW(h,CB_SETCURSEL,i,0);return;}}SendMessageW(h,CB_SETCURSEL,0,0);}
 void UiCountCombo(HWND root,int id,PCWSTR label,int count,int selected,int& y){std::vector<std::wstring> labels;for(int n=1;n<=count;++n)labels.push_back(std::to_wstring(n));
     auto h=UiComboField(root,id,label,y);
     for(const auto& value:labels)SendMessageW(h,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(value.c_str()));
     SendMessageW(h,CB_SETCURSEL,ClampInt(selected-1,0,count-1),0);}
 void UiStatus(HWND root,PCWSTR message){UiSet(root,kUiStatus,UiTr(message));}
 void UiRefreshApps(HWND root){
-    const auto blocked=PortGetStringArraySetting(L"Modules.NotificationBlockedApps");const auto sources=PortReadNotificationSources();std::vector<UiAppEntry> next;
+    DesktopIntegration::DiscoverNotificationSources();
+    const auto blocked=PortGetStringArraySetting(L"Modules.NotificationBlockedApps");auto sources=PortReadNotificationSources();std::vector<UiAppEntry> next;
+    // A transient read failure must never erase the visible list or draft choices.
+    for(const auto& app:g_settingsUi.apps)if(std::none_of(sources.begin(),sources.end(),[&](const auto& n){return EqualsNoCase(n,app.name);}))sources.push_back(app.name);
+    for(const auto& name:blocked)if(std::none_of(sources.begin(),sources.end(),[&](const auto& n){return EqualsNoCase(n,name);}))sources.push_back(name);
     for(const auto& name:sources){auto old=std::find_if(g_settingsUi.apps.begin(),g_settingsUi.apps.end(),[&](const auto& a){return a.name==name;});
         const bool allowed=old!=g_settingsUi.apps.end()?old->allowed:std::none_of(blocked.begin(),blocked.end(),[&](const auto& a){return EqualsNoCase(a,name);});next.push_back({name,allowed});}
     g_settingsUi.apps=std::move(next);UiSend(root,kUiAppList,WM_SETREDRAW,FALSE);UiSend(root,kUiAppList,LB_RESETCONTENT);
@@ -231,7 +254,7 @@ void UiRefreshMediaSources(HWND root){
 }
 void UiReadColumn(HWND root,int changed=0){
     auto& model=g_settingsUi.model;auto& column=model.mainPillColumns[g_settingsUi.column];
-    if(!changed||changed==kUiColumnFont)column.style.fontFamily=UiText(root,kUiColumnFont);
+    if(!changed||changed==kUiColumnFont)column.style.fontFamily=UiFontValue(root,kUiColumnFont);
     if(!changed||changed==kUiColumnSize)column.style.fontSizePt=UiNumber(root,kUiColumnSize,column.style.fontSizePt,6,32);
     if(!changed||changed==kUiColumnGap)column.style.lineSpacingPx=UiNumber(root,kUiColumnGap,column.style.lineSpacingPx,0,32);
     std::vector<std::wstring> contents;for(int i=0;i<6;++i)if(UiChecked(root,kUiColumnContentBase+i))contents.push_back(kUiContents[i].token);column.contents=PillJoin(contents);
@@ -243,7 +266,7 @@ void UiReadColumn(HWND root,int changed=0){
     }
 }
 void UiShowColumn(HWND root){bool old=g_settingsUi.updating;g_settingsUi.updating=true;const auto& column=g_settingsUi.model.mainPillColumns[g_settingsUi.column];
-    UiSet(root,kUiColumnFont,column.style.fontFamily);UiSet(root,kUiColumnSize,std::to_wstring(column.style.fontSizePt));UiSet(root,kUiColumnGap,std::to_wstring(column.style.lineSpacingPx));
+    UiSelectFont(root,kUiColumnFont,column.style.fontFamily);UiSet(root,kUiColumnSize,std::to_wstring(column.style.fontSizePt));UiSet(root,kUiColumnGap,std::to_wstring(column.style.lineSpacingPx));
     const auto tokens=PillTokens(column.contents);for(int i=0;i<6;++i)UiSend(root,kUiColumnContentBase+i,BM_SETCHECK,std::find(tokens.begin(),tokens.end(),kUiContents[i].token)!=tokens.end()?BST_CHECKED:BST_UNCHECKED);g_settingsUi.updating=old;
 }
 void UiReadTimeRow(HWND root){const int count=ClampInt(static_cast<int>(UiSend(root,kUiTimeInfoCount,CB_GETCURSEL))+1,1,4);std::vector<std::wstring> values;
@@ -262,12 +285,12 @@ void UiCatalogStatus(HWND root) {
     const bool installed = IsInstalled();
     EnableWindow(UiItemWindow(root,kUiCatalogEnable), installed && mode == Mode::Default);
     EnableWindow(UiItemWindow(root,kUiCatalogDisable), installed && mode == Mode::Ours);
-    UiSet(root,kUiCatalogStatus,UiTr(!installed ? L"仅正式安装目录可更改清单。" :
+    UiSet(root,kUiCatalogStatus,UiTr(!installed ? L"清单管理仅限当前可执行文件旁的设置目录。" :
         mode == Mode::Ours ? L"已启用。普通启动即可；已经运行的 RustyFiles 需正常退出后重新打开。" :
         mode == Mode::Other ? L"已有其他清单设置或无法读取，未改动。" : L"未启用本地卡片。灵动岛可以独立运行。"));
 }
 void UiChangeCatalog(HWND root, bool enable) {
-    const auto prompt = enable ? L"将设置当前 Windows 用户的 RUSTYFILES_ADDONS_MANIFEST，影响该用户所有 RustyFiles 副本。灵动岛运行时每 6 小时从 GitHub 更新本地清单。继续？" :
+    const auto prompt = enable ? L"将设置当前 Windows 用户的 RUSTYFILES_ADDONS_MANIFEST，影响该用户所有 RustyFiles 副本。只引用当前可执行文件目录中的清单；不修改 RustyFiles 主程序。继续？" :
         L"移除此安装设置的用户清单变量，恢复官方清单？";
     if (MessageBoxW(root,UiTr(prompt),L"RustyFiles",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)!=IDYES) return;
     const bool ok = IslandCatalog::SetEnabled(enable);
@@ -277,6 +300,11 @@ void UiChangeCatalog(HWND root, bool enable) {
 void UiBuildCategory(HWND root,int index){auto& category=g_settingsUi.categories[index];if(category.created)return;category.created=true;g_settingsUi.building=index;g_settingsUi.updating=true;int y=3;auto& m=g_settingsUi.model;
     if(index==0){const UiTabOption langs[]={{L"简体中文",L"zh"},{L"English",L"en"},{L"日本語",L"ja"},{L"跟随系统",L"auto"}};UiCombo(root,kUiLanguage,L"界面语言",langs,4,m.language,y);
         UiEdit(root,kUiCity,L"天气城市",m.weatherCity,y);const UiTabOption shapes[]={{L"刘海",L"notch"},{L"胶囊",L"pill"},{L"圆角矩形",L"w11"}};UiCombo(root,kUiShape,L"胶囊形状",shapes,3,UiSettingString(L"Appearance.ShapeStyle",L"notch"),y);
+        UiControl(root,kUiVersion,L"STATIC",L"Win Island · v" WIN_ISLAND_VERSION,SS_LEFT,34,y,610,28);y+=34;
+        g_settingsUi.startupInitial=DesktopIntegration::StartupEnabled();
+        UiCheck(root,kUiStartup,L"登录 Windows 后自动启动（当前用户）",g_settingsUi.startupInitial,y);
+        if(g_portIsolated)EnableWindow(UiItemWindow(root,kUiStartup),FALSE);
+        UiFont(root,kUiGlobalFont,L"全局字体",m.fontFamily,y);
         UiLabel(root,L"保存只应用你修改过的分类，不会覆盖其他分类的新设置。",y);
         UiLabel(root,L"RustyFiles 本地插件卡片 · 可选。使用当前 Windows 用户的清单变量，影响该用户的所有 RustyFiles 副本。灵动岛运行时定期合并官方清单。",y,60);
         UiControl(root,kUiCatalogEnable,L"BUTTON",L"启用本地卡片…",WS_TABSTOP,34,y,198,32);
@@ -284,7 +312,7 @@ void UiBuildCategory(HWND root,int index){auto& category=g_settingsUi.categories
         UiControl(root,kUiCatalogStatus,L"STATIC",L"",SS_LEFT,34,y,610,52);y+=60;
         UiCatalogStatus(root);}
     else if(index==1){UiCountCombo(root,kUiColumnCount,L"主胶囊显示几栏",8,m.mainPillColumnCount,y);UiCheck(root,kUiPillUnifiedStyle,L"统一字体 / 字号 / 行间距；关闭后保留最近修改值",m.mainPillUnifiedStyle,y);
-        UiCountCombo(root,kUiColumnSelect,L"正在设置的栏位",8,1,y);UiEdit(root,kUiColumnFont,L"字体（空=跟随全局）",m.mainPillColumns[0].style.fontFamily,y);
+        UiCountCombo(root,kUiColumnSelect,L"正在设置的栏位",8,1,y);UiFont(root,kUiColumnFont,L"字体（跟随全局或选择已安装字体）",m.mainPillColumns[0].style.fontFamily,y);
         UiEdit(root,kUiColumnSize,L"文字大小 · pt",std::to_wstring(m.mainPillColumns[0].style.fontSizePt),y,true);UiEdit(root,kUiColumnGap,L"行间距 · px",std::to_wstring(m.mainPillColumns[0].style.lineSpacingPx),y,true);
         UiLabel(root,L"本栏显示内容（可多选，按下列顺序上下排列）：",y,28);const auto values=PillTokens(m.mainPillColumns[0].contents);
         for(int i=0;i<6;++i)UiCheck(root,kUiColumnContentBase+i,kUiContents[i].label,std::find(values.begin(),values.end(),kUiContents[i].token)!=values.end(),y);
@@ -323,14 +351,15 @@ void UiBuildCategory(HWND root,int index){auto& category=g_settingsUi.categories
         UiLabel(root,L"读取系统输出的真实音频，不依赖 SMTC 单独决定是否采集；静音时不伪造跳动。它不是某一播放器的专属音轨隔离。",y,56);}
     else if(index==6){UiCheck(root,kUiLyrics,L"启用歌词（LX Music 本地接口；其他来源通用匹配）",m.lyrics,y);UiCheck(root,kUiCollapsedLyrics,L"收起胶囊显示歌词",m.collapsedLyrics,y);UiCheck(root,kUiMediaTabLyrics,L"媒体卡片歌词面板",m.mediaTabLyrics,y);
         const UiTabOption styles[]={{L"3D 圆柱滚筒 + Gaussian 景深模糊",L"roller"},{L"单行",L"line"}};UiCombo(root,kUiCollapsedLyricsStyle,L"歌词样式",styles,2,m.collapsedLyricsRoller?L"roller":L"line",y);
-        UiEdit(root,kUiLyricsFontFamily,L"歌词字体",m.lyricsFontFamily,y);UiEdit(root,kUiLyricsFontSize,L"歌词字号 · pt",std::to_wstring(m.lyricsFontSizePt),y,true);
+        UiFont(root,kUiLyricsFontFamily,L"歌词字体",m.lyricsFontFamily,y);UiEdit(root,kUiLyricsFontSize,L"歌词字号 · pt",std::to_wstring(m.lyricsFontSizePt),y,true);
         const UiTabOption modes[]={{L"横向滚动 · 默认，不压扁文字",L"scroll"},{L"自动加宽胶囊 · 达到屏幕上限后滚动",L"resize"}};UiCombo(root,kUiLyricsLongMode,L"当前句过长时",modes,2,m.lyricsLongLineMode==LyricsLongLineMode::Scroll?L"scroll":L"resize",y);
         UiEdit(root,kUiLyricsPlayedColor,L"当前句 · 已播放颜色",UiColorText(m.lyricsPlayedColor),y);UiEdit(root,kUiLyricsUnplayedColor,L"当前句 · 未播放颜色",UiColorText(m.lyricsUnplayedColor),y);
         UiEdit(root,kUiLyricsPreviousColor,L"上一句颜色",UiColorText(m.lyricsPreviousColor),y);UiEdit(root,kUiLyricsNextColor,L"下一句颜色",UiColorText(m.lyricsNextColor),y);UiEdit(root,kUiLyricsShadowColor,L"阴影颜色",UiColorText(m.lyricsShadowColor),y);
         UiLabel(root,L"颜色为 #RRGGBB 或 #RRGGBBAA（最后两位为透明度）。歌词字号 6–72 pt；无时间戳的歌词不声称真实同步。",y);}
-    else if(index==7){UiCheck(root,kUiBanners,L"显示 Windows 通知横幅",m.notificationBanners,y);UiLabel(root,L"应用默认允许。双击名称或按空格切换允许 / 屏蔽；只按精确名称匹配。",y);
+    else if(index==7){UiCheck(root,kUiBanners,L"显示 Windows 通知横幅",m.notificationBanners,y);UiLabel(root,L"注册过通知的应用无需等待新通知；已发现来源会保留。双击或空格切换允许 / 屏蔽；只按精确名称匹配。",y,56);
         UiControl(root,kUiAppList,L"LISTBOX",L"",LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOTIFY|WS_VSCROLL|WS_TABSTOP,34,y,610,200);y+=210;UiControl(root,kUiAppRefresh,L"BUTTON",L"刷新已发现来源",WS_TABSTOP,34,y,240,32);y+=40;UiRefreshApps(root);g_settingsUi.appListPreviousProc=reinterpret_cast<WNDPROC>(SetWindowLongPtrW(UiItemWindow(root,kUiAppList),GWLP_WNDPROC,reinterpret_cast<LONG_PTR>(UiAppListProc)));}
-    else if(index==8){const UiTabOption mode[]={{L"悬停展开",L"hover"},{L"点击展开",L"click"}};UiCombo(root,kUiExpandMode,L"展开方式",mode,2,m.expandOnHover?L"hover":L"click",y);UiEdit(root,kUiHold,L"离岛后收起延迟 · 秒",std::to_wstring(m.expandHoldSeconds),y,true);
+    else if(index==8){const UiTabOption mode[]={{L"悬停展开",L"hover"},{L"点击展开",L"click"}};UiCombo(root,kUiExpandMode,L"展开方式",mode,2,m.expandOnHover?L"hover":L"click",y);UiEdit(root,kUiHold,L"离岛后收起展开页 · 秒（0=不自动）",std::to_wstring(m.expandHoldSeconds),y,true);
+        UiEdit(root,kUiIdleHide,L"空闲隐藏整岛 · 秒（0=不隐藏）",std::to_wstring(std::max(0,m.autoHideIdleSeconds)),y,true);
         UiLabel(root,L"鼠标离岛开始计时；岛外活动不延长，返回岛内取消。基本胶囊隐藏逻辑独立。",y);
         UiLabel(root,L"次级展开卡片顺序（时间 / 媒体页固定在首位）：",y,30);auto list=UiControl(root,kUiTabOrder,L"LISTBOX",L"",LBS_HASSTRINGS|LBS_NOTIFY|WS_VSCROLL|WS_TABSTOP,34,y,610,174);y+=184;
         const auto values=DashboardOrder(m.expandedTabOrder);
@@ -342,12 +371,14 @@ void UiBuildCategory(HWND root,int index){auto& category=g_settingsUi.categories
         auto zMode=UiSettingString(L"Behavior.PillZOrderMode",L"");
         if(zMode.empty())zMode=UiBool(L"Behavior.AlwaysOnTop",false)?L"topmost":L"auto";
         const auto hideMode=UiSettingString(L"Behavior.OverlapHideMode",L"all");
-        const auto opacity=std::to_wstring(ClampInt(PortGetIntSetting(L"Behavior.PillTopOpacity",85),35,100));
+        const auto transparency=std::to_wstring(Wh_GetIntValue(L"PillTransparencyOverride",-1)>=0?Wh_GetIntValue(L"PillTransparencyOverride",-1):ConfiguredPillTransparency());
         UiCombo(root,kUiPillZMode,L"窗口层级模式",kUiPillZModes,std::size(kUiPillZModes),zMode,y);
         UiCombo(root,kUiOverlapHideMode,L"重叠时隐藏范围",kUiOverlapHideModes,std::size(kUiOverlapHideModes),hideMode,y);
-        UiCombo(root,kUiPillTopOpacity,L"置顶时主胶囊透明度",kUiPillOpacities,std::size(kUiPillOpacities),opacity,y);
+        UiEdit(root,kUiPillTransparency,L"主胶囊透明度 · %",transparency,y,true);
+        EnableWindow(UiItemWindow(root,kUiOverlapHideMode),zMode==L"hide-overlap");
+        UiLabel(root,L"透明度适用于所有层级模式：0% 完全不透明，100% 背景完全透明；文字不变透明。",y,48);
         UiLabel(root,L"自动模式：重叠时将主胶囊放到其他软件下方；鼠标悬停时临时置顶。检测仅作用于主胶囊范围，不改变其他窗口设置。",y,64);
-        UiLabel(root,L"“只隐藏主胶囊信息”保留外形；“只隐藏媒体信息”用普通主信息替代媒体内容。全部收起会隐藏主胶囊和并排卡片。",y,64);
+        UiLabel(root,L"隐藏范围只在重叠隐藏模式生效。只隐藏信息会回收信息栏位并保留媒体；只隐藏媒体会重新测量主信息，不缩放文字。全部收起会隐藏整岛与并排卡片。",y,64);
     }
     category.height=y+8;g_settingsUi.building=-1;g_settingsUi.updating=false;
 }
@@ -365,6 +396,7 @@ bool SaveSettingsUi(HWND root){
     auto boolean=[&](PCWSTR key,bool value){return ReplaceOrAddJsonValue(json,PortUtf8(key),value?"true":"false");};
     auto number=[&](PCWSTR key,int value){return string(key,std::to_wstring(value));};auto& m=g_settingsUi.model;const auto& cat=g_settingsUi.categories;
     if(cat[0].dirty&&(!string(L"Modules.Language",UiComboValue(root,kUiLanguage,L"zh"))||!string(L"Modules.WeatherCity",UiText(root,kUiCity))||!string(L"Appearance.ShapeStyle",UiComboValue(root,kUiShape,L"notch"))))return false;
+    if(cat[0].dirty && !string(L"Themes.FontFamily",UiFontValue(root,kUiGlobalFont)))return false;
     if(cat[1].dirty){UiReadColumn(root);m.mainPillColumnCount=static_cast<int>(UiSend(root,kUiColumnCount,CB_GETCURSEL))+1;
         if(!boolean(L"Modules.MainPillColumnLayoutEnabled",true)||!number(L"Modules.MainPillColumnCount",ClampInt(m.mainPillColumnCount,1,8))||!boolean(L"Modules.MainPillUnifiedStyle",m.mainPillUnifiedStyle)||
             !string(L"Modules.MainPillUnifiedFontFamily",m.mainPillUnifiedTextStyle.fontFamily)||!number(L"Modules.MainPillUnifiedFontSizePt",m.mainPillUnifiedTextStyle.fontSizePt)||!number(L"Modules.MainPillUnifiedLineSpacingPx",m.mainPillUnifiedTextStyle.lineSpacingPx))return false;
@@ -376,27 +408,32 @@ bool SaveSettingsUi(HWND root){
     if(cat[5].dirty&&(!boolean(L"Modules.MediaKeepMainInfo",UiChecked(root,kUiMediaKeepMain))||!boolean(L"Modules.MainPillMediaSourcesVertical",UiChecked(root,kUiMediaSourcesVertical))||!boolean(L"Modules.LyricsVisualizer",UiChecked(root,kUiVisualizer))||!string(L"Appearance.SpectrumStyle",UiComboValue(root,kUiSpectrumStyle,L"bars"))))return false;
     if(cat[6].dirty){const std::pair<PCWSTR,int> colors[]={{L"Modules.LyricsPlayedColor",kUiLyricsPlayedColor},{L"Modules.LyricsUnplayedColor",kUiLyricsUnplayedColor},{L"Modules.LyricsPreviousColor",kUiLyricsPreviousColor},{L"Modules.LyricsNextColor",kUiLyricsNextColor},{L"Modules.LyricsShadowColor",kUiLyricsShadowColor}};
         for(const auto& [key,id]:colors){auto value=UiText(root,id);std::wstring_view v(value);if(!v.empty()&&v.front()==L'#')v.remove_prefix(1);if((v.size()!=6&&v.size()!=8)||!std::all_of(v.begin(),v.end(),[](wchar_t c){return std::iswxdigit(c)!=0;})){UiStatus(root,L"颜色格式错误：请使用 #RRGGBB 或 #RRGGBBAA。");return false;}if(!string(key,value))return false;}
-        auto family=UiText(root,kUiLyricsFontFamily);const auto first=family.find_first_not_of(L" \t\r\n");family=first==std::wstring::npos?L"华文行楷":family.substr(first,family.find_last_not_of(L" \t\r\n")-first+1);
+        const auto family=UiFontValue(root,kUiLyricsFontFamily);
         if(!boolean(L"Modules.Lyrics",UiChecked(root,kUiLyrics))||!boolean(L"Modules.MediaTabLyrics",UiChecked(root,kUiMediaTabLyrics))||!string(L"Modules.LyricsFontFamily",family)||!number(L"Modules.LyricsFontSizePt",UiNumber(root,kUiLyricsFontSize,13,6,72))||!string(L"Modules.CollapsedLyricsStyle",UiComboValue(root,kUiCollapsedLyricsStyle,L"roller"))||!string(L"Modules.LyricsLongLineMode",UiComboValue(root,kUiLyricsLongMode,L"scroll")))return false;}
     if(cat[7].dirty){std::vector<std::wstring> blocked;const auto* array=current.Get("Modules.NotificationBlockedApps");if(array&&array->type==SharedJson::Json::Type::Array)for(const auto& value:array->arr)if(value.type==SharedJson::Json::Type::String)blocked.push_back(SharedJson::FromUtf8(value.str));
         for(const auto& app:g_settingsUi.apps){blocked.erase(std::remove_if(blocked.begin(),blocked.end(),[&](const auto& value){return EqualsNoCase(value,app.name);}),blocked.end());if(!app.allowed)blocked.push_back(app.name);}if(!boolean(L"Modules.NotificationBanners",UiChecked(root,kUiBanners))||!ReplaceOrAddJsonValue(json,"Modules.NotificationBlockedApps",UiJsonStringArray(blocked)))return false;}
     // A card move must not change the hold duration/type or reset a runtime override.
     if(g_settingsUi.modeDirty && !boolean(L"Behavior.ExpandOnHover",UiComboValue(root,kUiExpandMode,L"hover")==L"hover"))return false;
-    if(g_settingsUi.holdDirty && !ReplaceOrAddJsonValue(json,"Behavior.ExpandHoldSeconds",std::to_string(UiNumber(root,kUiHold,5,1,30))))return false;
+    if(g_settingsUi.holdDirty && !ReplaceOrAddJsonValue(json,"Behavior.ExpandHoldSeconds",std::to_string(UiNumber(root,kUiHold,3,0,30))))return false;
+    if(g_settingsUi.idleDirty && !number(L"Behavior.AutoHideIdleSeconds",UiNumber(root,kUiIdleHide,0,0,3600)))return false;
     if(g_settingsUi.orderDirty && !string(L"Modules.ExpandedTabOrder",UiTabOrder(root)))return false;
     if(cat[9].dirty){std::vector<std::wstring> order;for(int i=0;i<UiSend(root,kUiMediaSourceList,LB_GETCOUNT);++i){const auto data=UiSend(root,kUiMediaSourceList,LB_GETITEMDATA,i);if(data>=0&&data<static_cast<LRESULT>(g_settingsUi.mediaSources.size()))order.push_back(g_settingsUi.mediaSources[data].aumid);}if(!ReplaceOrAddJsonValue(json,"Modules.MainPillMediaSourceOrder",UiJsonStringArray(order)))return false;}
     if(cat[10].dirty){
         const auto selected=UiComboValue(root,kUiPillZMode,L"auto");
-        const int topOpacity=ClampInt(static_cast<int>(std::wcstol(UiComboValue(root,kUiPillTopOpacity,L"85").c_str(),nullptr,10)),35,100);
         if(!string(L"Behavior.PillZOrderMode",selected)||
            !string(L"Behavior.OverlapHideMode",UiComboValue(root,kUiOverlapHideMode,L"all"))||
-           !number(L"Behavior.PillTopOpacity",topOpacity)||
+           !number(L"Themes.PillTransparency",UiNumber(root,kUiPillTransparency,0,0,100))||
            !boolean(L"Behavior.AlwaysOnTop",selected==L"topmost"))return false;
     }
     if(!SharedJson::ParseJson(json,&current)||!PortWriteAtomic(g_portSettingsPath,json))return false;
     if(cat[6].dirty){Wh_SetIntValue(L"CollapsedLyrics",UiChecked(root,kUiCollapsedLyrics)?1:0);Wh_SetIntValue(L"MediaTabLyricsOverride",-1);}
     if(g_settingsUi.modeDirty)Wh_SetIntValue(L"ExpandOnHoverOverride",-1);
-    g_settingsUi.modeDirty=g_settingsUi.holdDirty=g_settingsUi.orderDirty=false;
+    if(cat[0].dirty && UiChecked(root,kUiStartup)!=g_settingsUi.startupInitial){
+        if(!DesktopIntegration::SetStartup(UiChecked(root,kUiStartup))){UiStatus(root,L"开机启动设置失败：未覆盖其他安装或测试环境。请检查权限。 ");return false;}
+        g_settingsUi.startupInitial=UiChecked(root,kUiStartup);
+    }
+    if(cat[10].dirty){Wh_SetIntValue(L"PillTransparencyOverride",-1);Wh_SetIntValue(L"PillOpacityOverride",-1);}
+    g_settingsUi.modeDirty=g_settingsUi.holdDirty=g_settingsUi.orderDirty=g_settingsUi.idleDirty=false;
     {std::lock_guard lock(g_portSettingsMutex);g_portSettingsJson=std::move(current);}HWND island=FindWindowW(kWindowClass,L"Win Island");if(island)PostMessageW(island,WM_APP_RELOAD_PORT_SETTINGS,0,0);
     for(auto& category:g_settingsUi.categories){category.dirty=false;InvalidateRect(category.header,nullptr,FALSE);}UiStatus(root,L"已保存，并发送即时应用请求。");return true;
 }
@@ -429,7 +466,7 @@ LRESULT CALLBACK SettingsUiProc(HWND root,UINT msg,WPARAM wp,LPARAM lp){
         UiControl(root,kUiAdvanced,L"BUTTON",L"高级 JSON",WS_TABSTOP,0,0,1,1);
         UiControl(root,kUiCancel,L"BUTTON",L"关闭",WS_TABSTOP,0,0,1,1);
         for(const auto& item:s.items)ShowWindow(item.hwnd,SW_SHOW);
-        UiVisit(root,0);return 0;}
+        UiVisit(root,0);SetTimer(root,9,10000,nullptr);return 0;}
     case WM_GETMINMAXINFO:{auto* info=reinterpret_cast<MINMAXINFO*>(lp);info->ptMinTrackSize={824,504};return 0;}
     case WM_ERASEBKGND:return 1;
     case WM_PAINT:{
@@ -471,7 +508,7 @@ LRESULT CALLBACK SettingsUiProc(HWND root,UINT msg,WPARAM wp,LPARAM lp){
     case WM_VSCROLL:case WM_MOUSEWHEEL:{SCROLLINFO info{sizeof(info),SIF_ALL};GetScrollInfo(g_settingsUi.viewport,SB_VERT,&info);int next=info.nPos;
         if(msg==WM_MOUSEWHEEL)next-=GET_WHEEL_DELTA_WPARAM(wp)/WHEEL_DELTA*56;else switch(LOWORD(wp)){case SB_LINEUP:next-=36;break;case SB_LINEDOWN:next+=36;break;case SB_PAGEUP:next-=info.nPage;break;case SB_PAGEDOWN:next+=info.nPage;break;case SB_THUMBTRACK:next=info.nTrackPos;break;default:return 0;}
         g_settingsUi.scrollY=ClampInt(next,0,std::max(0,info.nMax-static_cast<int>(info.nPage)+1));UiLayout(root);return 0;}
-    case WM_TIMER:if(wp==8){KillTimer(root,8);EnableWindow(UiItemWindow(root,kUiSpectrumRefresh),TRUE);UiSet(root,kUiSpectrumStatus,UiTr(L"读取超时；灵动岛可能未运行或正在处理其他操作。"));return 0;}break;
+    case WM_TIMER:if(wp==9){if(g_settingsUi.page==7)UiRefreshApps(root);return 0;}if(wp==8){KillTimer(root,8);EnableWindow(UiItemWindow(root,kUiSpectrumRefresh),TRUE);UiSet(root,kUiSpectrumStatus,UiTr(L"读取超时；灵动岛可能未运行或正在处理其他操作。"));return 0;}break;
     case WM_APP+322:{KillTimer(root,8);EnableWindow(UiItemWindow(root,kUiSpectrumRefresh),TRUE);SharedJson::Json data;
         if(PortReadJson(g_portStoragePath+L"\\spectrum-diagnostics.json",&data)) {
             const auto* signal=data.Get("fresh_signal"),*count=data.Get("rendered_spectrum_frames"),*revision=data.Get("audio_revision");
@@ -492,6 +529,8 @@ LRESULT CALLBACK SettingsUiProc(HWND root,UINT msg,WPARAM wp,LPARAM lp){
             PostMessageW(island,WM_APP_SPECTRUM_DIAGNOSTICS,GetTickCount64(),reinterpret_cast<LPARAM>(root));return 0;}
         if(id==kUiCatalogEnable||id==kUiCatalogDisable){UiChangeCatalog(root,id==kUiCatalogEnable);return 0;}
         if(id==kUiHolidaySync){if(g_holidaySyncBusy.exchange(true))return 0;auto* request=new UiSyncRequest{root};g_settingsUi.syncThread=CreateThread(nullptr,0,UiSyncThreadProc,request,0,nullptr);if(!g_settingsUi.syncThread){delete request;g_holidaySyncBusy=false;return 0;}EnableWindow(UiItemWindow(root,id),FALSE);UiSet(root,kUiHolidayStatus,UiTr(L"正在后台同步当前 / 下一年度… 你可以继续操作其他分类。"));return 0;}
+        if(id==kUiPillZMode&&code==CBN_SELCHANGE)EnableWindow(UiItemWindow(root,kUiOverlapHideMode),UiComboValue(root,kUiPillZMode)==L"hide-overlap");
+        if(id==kUiIdleHide&&code==EN_CHANGE)g_settingsUi.idleDirty=true;
         if(id==kUiExpandMode&&code==CBN_SELCHANGE)g_settingsUi.modeDirty=true;
         if(id==kUiHold&&code==EN_CHANGE)g_settingsUi.holdDirty=true;
         if(id==kUiTabUp||id==kUiTabDown){
@@ -518,7 +557,7 @@ LRESULT CALLBACK SettingsUiProc(HWND root,UINT msg,WPARAM wp,LPARAM lp){
     return DefWindowProcW(root,msg,wp,lp);
 }
 int RunSettingsUi(HINSTANCE instance){WNDCLASSEXW viewport{sizeof(viewport)};viewport.lpfnWndProc=UiViewportProc;viewport.hInstance=instance;viewport.hCursor=LoadCursorW(nullptr,IDC_ARROW);viewport.lpszClassName=L"DynamicIsland.Settings.Viewport";RegisterClassExW(&viewport);
-    WNDCLASSEXW window{sizeof(window)};window.lpfnWndProc=SettingsUiProc;window.hInstance=instance;window.hCursor=LoadCursorW(nullptr,IDC_ARROW);window.lpszClassName=L"WinIsland.Settings";RegisterClassExW(&window);
+    WNDCLASSEXW window{sizeof(window)};window.lpfnWndProc=SettingsUiProc;window.hInstance=instance;window.hCursor=LoadCursorW(nullptr,IDC_ARROW);window.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));window.hIconSm=window.hIcon;window.lpszClassName=L"WinIsland.Settings";RegisterClassExW(&window);
     RECT work{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);RECT size{0,0,ClampInt(work.right-work.left-80,810,942),ClampInt(work.bottom-work.top-100,470,718)};const DWORD style=WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN;AdjustWindowRectEx(&size,style,FALSE,WS_EX_DLGMODALFRAME);
     HWND hwnd=CreateWindowExW(WS_EX_DLGMODALFRAME,window.lpszClassName,L"Win Island 设置",style,CW_USEDEFAULT,CW_USEDEFAULT,size.right-size.left,size.bottom-size.top,nullptr,nullptr,instance,nullptr);if(!hwnd)return 10;
     ShowWindow(hwnd,SW_SHOWNORMAL);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){if(!IsDialogMessageW(hwnd,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}}return 0;

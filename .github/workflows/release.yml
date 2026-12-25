@@ -43,7 +43,7 @@ jobs:
           $exe = Get-Item "$out/win-island.exe"
           if ($exe.VersionInfo.ProductVersion -ne (Get-Content VERSION -Raw).Trim()) { throw 'Wrong EXE version' }
           $proc = Start-Process $exe.FullName -ArgumentList '--self-test' -PassThru -Wait
-          if ($proc.ExitCode -ne 0 -or !(Test-Path "$out/data/settings.json")) { throw 'Package smoke test failed' }
+          if ($proc.ExitCode -ne 0 -or !(Test-Path "$out/settings.json")) { throw 'Package smoke test failed' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: win-island-x64
@@ -113,5 +113,5 @@ jobs:
           sha256sum --check --strict *.sha256
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Win Island $GITHUB_REF_NAME" \
-            --notes 'v0.1.1：新增自动让出 / 始终置顶 / 重叠隐藏三种层级模式。Windows x64 是唯一可运行二进制；Linux/macOS 附件是源码包，不是原生应用。 / Added automatic, always-on-top, and hide-on-overlap modes. Windows x64 is the only runnable binary; Linux/macOS attachments are source archives, not native apps. Unsigned portable build. MIT derivative of devcode90/Dynamic-Island-for-Windows.' \
+            --notes 'v0.1.2：新增歌词平滑渲染缓存、RustyFiles look.json 跟随及插件契约 CI。Windows x64 是唯一可运行二进制；Linux/macOS 附件是源码包，不是原生应用。 / Added cached smooth karaoke rendering, live RustyFiles look.json following, and add-on contract CI. Windows x64 is the only runnable binary; Linux/macOS attachments are source archives, not native apps. Unsigned portable build. MIT derivative of devcode90/Dynamic-Island-for-Windows.' \
             *.zip *.tar.gz *.sha256

@@ -19,7 +19,7 @@ EXE = OUT / 'win-island.exe'
 SEED = ROOT / 'assets/addons.official.json'
 DEFAULTS = ROOT / 'assets/defaults.json'
 LIBS = ('ole32 oleaut32 shcore d2d1 dwrite dwmapi gdi32 user32 shell32 runtimeobject '
-        'windowscodecs setupapi winhttp pdh winmm crypt32 ws2_32 iphlpapi version advapi32 psapi')
+        'windowscodecs setupapi shlwapi winhttp pdh winmm crypt32 ws2_32 iphlpapi version advapi32 psapi')
 
 
 def run(*args, timeout=900, **kwargs):
@@ -95,7 +95,8 @@ def package():
     dest = DIST/f'win-island-{VERSION}-x64.zip'
     with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
         # Do not glob: runtime profiles, logs, build tools and test data are private.
-        for path in [EXE, SEED, *[ROOT/name for name in ('VERSION','LICENSE','THIRD-PARTY-NOTICES.md',
+        for path in [EXE, SEED, ROOT/'assets/win-island-logo.png', ROOT/'assets/win-island-logo.svg', ROOT/'assets/win-island.ico',
+                     *[ROOT/name for name in ('VERSION','LICENSE','THIRD-PARTY-NOTICES.md','CHANGELOG.md',
                                                         'README.md','README.en.md')]]:
             z.write(path,path.name)
     digest=hashlib.sha256(dest.read_bytes()).hexdigest()

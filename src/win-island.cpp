@@ -22,6 +22,7 @@
 #include <ole2.h>
 #include <shlobj.h>
 #include <shobjidl.h>
+#include <shlwapi.h>
 #include <sddl.h>
 #include <setupapi.h>
 #include <devpropdef.h>
@@ -311,7 +312,8 @@ std::mutex g_notificationSourcesMutex;
 std::vector<std::wstring> g_notificationSources;
 thread_local std::wstring g_portStringResult;
 HANDLE g_appQuitEvent = nullptr;
-const wchar_t* kAppQuitEventName = L"Local\\WinIsland.Application.Quit";
+wchar_t kAppQuitEventName[180] = L"Local\\WinIsland.Application.Quit";
+bool g_portIsolated = false;
 bool EqualsNoCase(std::wstring_view a, std::wstring_view b);
 std::string PortEscapeJson(std::string_view value);
 
@@ -364,6 +366,8 @@ bool PortWriteAtomic(const std::wstring& path, const std::string& text) {
     }
     return true;
 }
+
+#include "rustyfiles-look.inc"
 
 bool PortGetBoolSetting(PCWSTR key, bool fallback) {
     std::lock_guard lock(g_portSettingsMutex);
@@ -427,7 +431,7 @@ void PortRememberNotificationSource(std::wstring_view app) {
     if (std::any_of(g_notificationSources.begin(), g_notificationSources.end(), [&](const std::wstring& old) {
             return EqualsNoCase(old, value);
         })) return;
-    if (g_notificationSources.size() >= 128) return;
+    if (g_notificationSources.size() >= 512) return;
     g_notificationSources.push_back(value);
     PortSaveNotificationSourcesLocked();
 }
@@ -437,11 +441,13 @@ std::vector<std::wstring> PortReadNotificationSources() {
     SharedJson::Json json;
     if (!PortReadJson(g_portNotificationSourcesPath, &json) || json.type != SharedJson::Json::Type::Array) return result;
     for (const auto& item : json.arr) {
-        if (result.size()>=128) break;
+        if (result.size()>=512) break;
         if (item.type == SharedJson::Json::Type::String && !item.str.empty() && item.str.size()<=1024) result.push_back(SharedJson::FromUtf8(item.str));
     }
     return result;
 }
+
+#include "desktop-integration.inc"
 
 std::wstring PortFormatName(PCWSTR format, va_list args) {
     if (!format) return {};
@@ -7709,7 +7715,7 @@ private:
 
 namespace {
 
-constexpr wchar_t kWindowClass[] = L"WinIsland.Overlay";
+wchar_t kWindowClass[160] = L"WinIsland.Overlay";
 constexpr UINT WM_APP_LAYOUT_CHANGED = WM_APP + 0x442;
 constexpr UINT WM_APP_NEW_EVENT = WM_APP + 0x443;
 // RegisterHotKey cannot associate a hot key with a window created by another
@@ -8222,6 +8228,18 @@ constexpr bool PillShouldHideForOverlap(PillZOrderMode mode,bool overlap) {
 }
 constexpr bool PillShouldHideEntireCapsule(PillZOrderMode mode,OverlapHideMode scope,bool overlap) {
     return PillShouldHideForOverlap(mode,overlap) && scope==OverlapHideMode::WholeCapsule;
+}
+
+std::wstring GetStringSettingCopy(PCWSTR name);
+constexpr float PillAlphaForTransparency(int transparency) {
+    return (100-std::clamp(transparency,0,100))/100.0f;
+}
+int ConfiguredPillTransparency() {
+    const int value=PortGetIntSetting(L"Themes.PillTransparency",-1);
+    if(value>=0)return std::clamp(value,0,100);
+    // Legacy values described opacity; preserve the old appearance on upgrade.
+    const auto mode=ResolvePillZOrderMode(GetStringSettingCopy(L"Behavior.PillZOrderMode"),PortGetIntSetting(L"Behavior.AlwaysOnTop",0)!=0);
+    return 100-std::clamp(PortGetIntSetting(mode==PillZOrderMode::AlwaysOnTop?L"Behavior.PillTopOpacity":L"Themes.PillOpacity",96),0,100);
 }
 
 // Real Windows blur / acrylic painted behind the island (#59).
@@ -8743,6 +8761,26 @@ struct Activity {
     float height = 36.0f;
     bool hideContent = false;
 };
+
+void ApplyOverlapContentPolicy(Settings& settings, Activity& primary, std::optional<Activity>& secondary, bool overlap) {
+    if(!PillShouldHideForOverlap(settings.pillZOrderMode,overlap))return;
+    if(settings.overlapHideMode==OverlapHideMode::MainPillInfo){
+        settings.suppressMainInfoOnOverlap=true;
+        settings.mediaKeepMainInfo=false;
+        settings.mediaPillClock=false;
+        if(primary.kind==IslandKind::Idle){
+            if(secondary && secondary->kind==IslandKind::Media){primary=*secondary;secondary.reset();}
+            else {primary.width=0.0f;primary.height=0.0f;secondary.reset();}
+        }else if(primary.kind==IslandKind::Media && secondary && secondary->kind==IslandKind::Idle)secondary.reset();
+    }else if(settings.overlapHideMode==OverlapHideMode::MediaInfo){
+        settings.mainPillMediaSourcesVertical=false;
+        settings.mediaPillClock=false;
+        settings.collapsedLyrics=false;
+        settings.lyrics=false;
+        if(primary.kind==IslandKind::Media)primary={IslandKind::Idle,120.0f*settings.sizeScale,36.0f*settings.sizeScale};
+        if(secondary && secondary->kind==IslandKind::Media)secondary.reset();
+    }
+}
 
 struct WeatherSnapshot {
     bool requestFailed = false;
@@ -9386,6 +9424,8 @@ std::atomic<bool> g_clickExpanded = false;
 std::atomic<double> g_clickExpandedUntil{0.0};
 
 void UpdateExpandedLeaveHold(double now, bool hover, bool expandOnHover, int seconds, bool interacting) {
+    // A configured zero disables leave-to-collapse, including stale deadlines.
+    if (seconds == 0) g_clickExpandedUntil.store(0.0, std::memory_order_relaxed);
     if (hover || interacting) {
         g_clickExpandedUntil.store(0.0, std::memory_order_relaxed);
         if (expandOnHover) g_clickExpanded.store(true, std::memory_order_relaxed);
@@ -9655,7 +9695,7 @@ std::atomic<bool> g_isDnDActive = false;
 void* g_wnfDndSubscription = nullptr;
 
 std::atomic<bool> g_pinnedExpanded{false};
-std::atomic<int> g_pillOpacityOverride{-1};
+std::atomic<int> g_pillTransparencyOverride{-1};
 
 constexpr GUID kSubTypeIeeeFloat = {
     0x00000003,
@@ -11559,6 +11599,7 @@ UINT ParseHotkeyKeyName(std::wstring text, UINT fallback) {
 void ApplyMicMuteHotkey();  // likewise, defined with the mic mute
 
 void LoadSettings() {
+    RefreshRustyFilesLook(false);
     Settings next;
 
     const std::wstring position = GetStringSettingCopy(L"Appearance.Position");
@@ -12012,11 +12053,11 @@ void LoadSettings() {
     }
 
     next.tintOpacity = Clamp(Wh_GetIntSetting(L"Themes.TintIntensity") / 100.0f, 0.0f, 1.0f);
-    const int settingOpacity = Wh_GetIntSetting(L"Themes.PillOpacity");
-    const int localOpacity = Wh_GetIntValue(L"PillOpacityOverride", -1);
-    g_pillOpacityOverride.store(localOpacity);
-    next.pillOpacity = Clamp((localOpacity >= 0 ? localOpacity : settingOpacity) / 100.0f,
-                             0.35f, 1.0f);
+    int localTransparency=Wh_GetIntValue(L"PillTransparencyOverride",-1);
+    if(localTransparency<0){const int legacyOpacity=Wh_GetIntValue(L"PillOpacityOverride",-1);if(legacyOpacity>=0){localTransparency=100-legacyOpacity;Wh_SetIntValue(L"PillTransparencyOverride",localTransparency);}}
+    g_pillTransparencyOverride.store(localTransparency);
+    const int transparency=localTransparency>=0?localTransparency:ConfiguredPillTransparency();
+    next.pillOpacity=PillAlphaForTransparency(transparency);
     next.weather = Wh_GetIntSetting(L"Modules.Weather") != 0;
     next.weatherInPill = Wh_GetIntSetting(L"Modules.WeatherInPill") != 0;
     next.calendarTab = Wh_GetIntSetting(L"Modules.CalendarTab") != 0;
@@ -12101,9 +12142,10 @@ void LoadSettings() {
         next.lyricsCacheMaxMB = capMb;
     }
     const std::wstring hideSec = GetStringSettingWithFallback(L"Behavior.AutoHideIdleSeconds", L"Appearance.AutoHideIdleSeconds");
-    next.autoHideIdleSeconds = hideSec.empty() ? 0 : _wtoi(hideSec.c_str());
+    const int parsedHideSec = hideSec.empty() ? 0 : _wtoi(hideSec.c_str());
+    next.autoHideIdleSeconds = parsedHideSec == -1 ? -1 : ClampInt(parsedHideSec, 0, 3600);
     const std::wstring holdSec = GetStringSettingCopy(L"Behavior.ExpandHoldSeconds");
-    next.expandHoldSeconds = holdSec.empty() ? 5 : ClampInt(_wtoi(holdSec.c_str()), 0, 30);
+    next.expandHoldSeconds = holdSec.empty() ? 3 : ClampInt(_wtoi(holdSec.c_str()), 0, 30);
     next.unhideOnHover = Wh_GetIntSetting(L"Behavior.UnhideOnHover") != 0;
     const std::wstring zOrderMode = GetStringSettingCopy(L"Behavior.PillZOrderMode");
     next.pillZOrderMode=ResolvePillZOrderMode(zOrderMode,Wh_GetIntSetting(L"Behavior.AlwaysOnTop")!=0);
@@ -12296,12 +12338,56 @@ void LoadSettings() {
         applyPreset(next, presetIdx);
     }
 
+    // RustyFiles owns look.json. When the user has not opted out, apply the
+    // complete look after the local palette has been resolved so the host's
+    // colors, accent, font, language, text size and material win together.
+    const RustyFilesLook rustyLook = CurrentRustyFilesLook();
+    if (rustyLook.valid && Wh_GetIntSetting(L"Themes.FollowRustyFilesLook") != 0) {
+        int lookTheme = -1;
+        if (EqualsNoCase(rustyLook.theme, L"black")) lookTheme = 0;
+        else if (EqualsNoCase(rustyLook.theme, L"dark")) lookTheme = 1;
+        else if (EqualsNoCase(rustyLook.theme, L"light")) lookTheme = 7;
+        if (lookTheme >= 0) {
+            next.themePreset = static_cast<ThemePreset>(lookTheme);
+            applyPreset(next, lookTheme);
+        }
+        auto lookColor = [&](const std::wstring& text, D2D1_COLOR_F* target) {
+            if (text.empty()) return;
+            const D2D1_COLOR_F sentinel = D2D1::ColorF(0, 0, 0, -1.0f);
+            const D2D1_COLOR_F parsed = ColorFromHex(text, sentinel);
+            if (parsed.a >= 0.0f) *target = parsed;
+        };
+        lookColor(rustyLook.windowColor, &next.pillBgColor);
+        lookColor(rustyLook.contentColor, &next.pillBgColor);
+        lookColor(rustyLook.textColor, &next.textPrimaryColor);
+        lookColor(rustyLook.secondaryColor, &next.textSecondaryColor);
+        lookColor(rustyLook.borderColor, &next.contourBorderColor);
+        if (!rustyLook.accent.empty()) {
+            const D2D1_COLOR_F parsed = ColorFromHex(rustyLook.accent, next.customAccent);
+            next.customAccent = parsed;
+            next.accentMode = AccentMode::Custom;
+        }
+        if (!rustyLook.font.empty()) next.fontFamily = rustyLook.font;
+        next.textScale = Clamp(rustyLook.textPercent / 100.0f, 0.7f, 1.6f);
+        if (!rustyLook.language.empty()) {
+            next.language = rustyLook.language;
+            g_uiLanguage.store(static_cast<int>(LanguageFromTag(rustyLook.language)), std::memory_order_relaxed);
+        }
+        if (EqualsNoCase(rustyLook.material, L"mica") || EqualsNoCase(rustyLook.material, L"mica_alt")) {
+            next.backdropMaterial = BackdropMaterial::Blur;
+        } else if (EqualsNoCase(rustyLook.material, L"acrylic") || EqualsNoCase(rustyLook.material, L"glass")) {
+            // HyperGlass is not bundled with this native C++ binary; Acrylic is
+            // the documented visual fallback for unsupported glass backends.
+            next.backdropMaterial = BackdropMaterial::Acrylic;
+        } else if (EqualsNoCase(rustyLook.material, L"solid")) {
+            next.backdropMaterial = BackdropMaterial::None;
+        }
+    }
+
     // Graphite inherits the old Fluent theme's auto-translucency: it is the
     // neutral Windows 11 grey, and it reads best when the desktop shows through
     // a little. The rest of the palettes are opaque unless the user says so.
-    if (next.themePreset == ThemePreset::Graphite && localOpacity < 0) {
-        next.pillOpacity = 0.88f;
-    }
+    // User transparency is authoritative, regardless of theme and z-order.
 
     next.borderMergedMode = Wh_GetIntSetting(L"Appearance.BorderMergedMode") != 0;
     next.autoHideFullscreen = Wh_GetIntSetting(L"Behavior.AutoHideFullscreen") != 0;
@@ -23073,14 +23159,15 @@ void ShowContextMenu(HWND hwnd, POINT screenPoint) {
         }
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    const int activeOpacity = g_pillOpacityOverride.load();
+    const int activeTransparency = g_pillTransparencyOverride.load();
     HMENU opacityMenu = CreatePopupMenu();
-    AppendMenuW(opacityMenu, MF_STRING | (activeOpacity == 100 ? MF_CHECKED : 0), 4, L"100% (Opaque)");
-    AppendMenuW(opacityMenu, MF_STRING | (activeOpacity == 85 ? MF_CHECKED : 0), 5, L"85%");
-    AppendMenuW(opacityMenu, MF_STRING | (activeOpacity == 70 ? MF_CHECKED : 0), 6, L"70%");
-    AppendMenuW(opacityMenu, MF_STRING | (activeOpacity == 55 ? MF_CHECKED : 0), 7, L"55%");
+    AppendMenuW(opacityMenu, MF_STRING | (activeTransparency==0?MF_CHECKED:0), 4, L"0% (Opaque)");
+    AppendMenuW(opacityMenu, MF_STRING | (activeTransparency==25?MF_CHECKED:0), 5, L"25%");
+    AppendMenuW(opacityMenu, MF_STRING | (activeTransparency==50?MF_CHECKED:0), 6, L"50%");
+    AppendMenuW(opacityMenu, MF_STRING | (activeTransparency==75?MF_CHECKED:0), 7, L"75%");
+    AppendMenuW(opacityMenu, MF_STRING | (activeTransparency==100?MF_CHECKED:0), 8, L"100% (Transparent)");
     AppendMenuW(opacityMenu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(opacityMenu, MF_STRING | (activeOpacity < 0 ? MF_CHECKED : 0), 8, L"Theme default");
+    AppendMenuW(opacityMenu, MF_STRING | (activeTransparency<0?MF_CHECKED:0), 9, L"Settings default");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(opacityMenu), Loc(L"Transparency"));
     // Color theme presets. Built from kThemePalettes and nested in a submenu:
     // nine palettes listed flat would dominate the root menu.
@@ -23177,29 +23264,18 @@ void ShowContextMenu(HWND hwnd, POINT screenPoint) {
             Wh_SetIntValue(L"PinnedExpanded", nextVal ? 1 : 0);
             break;
         }
-        case 4:
-            g_pillOpacityOverride.store(100);
-            Wh_SetIntValue(L"PillOpacityOverride", 100);
+        case 4:case 5:case 6:case 7:case 8: {
+            const int transparency=(cmd-4)*25;
+            g_pillTransparencyOverride.store(transparency);
+            Wh_SetIntValue(L"PillTransparencyOverride",transparency);
+            Wh_SetIntValue(L"PillOpacityOverride",-1);
             LoadSettings();
             break;
-        case 5:
-            g_pillOpacityOverride.store(85);
-            Wh_SetIntValue(L"PillOpacityOverride", 85);
-            LoadSettings();
-            break;
-        case 6:
-            g_pillOpacityOverride.store(70);
-            Wh_SetIntValue(L"PillOpacityOverride", 70);
-            LoadSettings();
-            break;
-        case 7:
-            g_pillOpacityOverride.store(55);
-            Wh_SetIntValue(L"PillOpacityOverride", 55);
-            LoadSettings();
-            break;
-        case 8:
-            g_pillOpacityOverride.store(-1);
-            Wh_SetIntValue(L"PillOpacityOverride", -1);
+        }
+        case 9:
+            g_pillTransparencyOverride.store(-1);
+            Wh_SetIntValue(L"PillTransparencyOverride",-1);
+            Wh_SetIntValue(L"PillOpacityOverride",-1);
             LoadSettings();
             break;
 
@@ -23344,21 +23420,14 @@ void ShowContextMenu(HWND hwnd, POINT screenPoint) {
 // depend on the active lyric line's text/format/box size, never on time, so
 // they are rebuilt only when the line changes. Rects are stored relative to a
 // (0,0) layout origin.
-struct KaraokeLayoutCache {
-    struct ClusterInfo {
-        UINT32 textStart = 0;
-        UINT32 textLength = 0;
-        bool isWhitespace = true;
-        D2D1_RECT_F rect{};
-    };
-
+struct LyricsMeasureCacheEntry {
     std::wstring text;
     IDWriteTextFormat* format = nullptr;
-    float layoutWidth = 0.0f;
-    float layoutHeight = 0.0f;
+    float width = 0.0f;
+    float height = 0.0f;
+    DWRITE_TEXT_METRICS metrics{};
     ComPtr<IDWriteTextLayout> layout;
-    std::vector<ClusterInfo> clusters;
-    bool valid = false;
+    uint64_t used = 0;
 };
 
 struct MarqueeLayoutCache {
@@ -23948,7 +24017,7 @@ class Renderer {
         const float top = stage.pillTop + (flushTop ? std::max(0.0f, nudge) : nudge);
         const float left = stage.pillLeft;
 
-        const BYTE alpha = static_cast<BYTE>(Clamp(settings.pillOpacity, 0.35f, 1.0f) * 255.0f);
+        const BYTE alpha = static_cast<BYTE>(Clamp(settings.pillOpacity, 0.0f, 1.0f) * 255.0f);
         const bool sizeChanged = pixelWidth != bitmapWidth_ || pixelHeight != bitmapHeight_;
         const bool moved = stage.origin.x != lastOrigin_.x || stage.origin.y != lastOrigin_.y;
 
@@ -24000,7 +24069,8 @@ class Renderer {
             if (now - lastUpkeepAt_ > 0.25) {
                 upkeepPending_ = false;
                 lastUpkeepAt_ = now;
-                ApplyOverlayZOrder(hwnd_, pixelWidth, pixelHeight, hover, g_currentPillOverlapWindow);
+                const auto z=CurrentSettings()->pillZOrderMode;
+                ApplyOverlayZOrder(hwnd_,pixelWidth,pixelHeight,hover,z==PillZOrderMode::HideOnOverlap?nullptr:g_currentPillOverlapWindow);
             } else {
                 g_layoutDirty = true;  // retry once the throttle expires
             }
@@ -24180,6 +24250,7 @@ class Renderer {
         idleWeatherWidthCache_ = {};
         idleWeatherIconWidthCache_ = {};
         idleAqiWidthCache_ = {};
+        lyricsKaraokeGlow_ = LinearGradientSlot{};
         skyLinear_ = {};
         skyRadial_ = {};
         skyRoundStroke_.Reset();
@@ -24194,7 +24265,6 @@ class Renderer {
         marqueeSourceCache_ = {};
         swapArtist_ = {};
         swapAlbum_ = {};
-        karaokeCache_ = {};
         holidayLines_ = {};
         immCache_.clear();
         frameTransferBitmaps_.clear();
@@ -24207,13 +24277,14 @@ class Renderer {
         lyricsColorBrush_.Reset();
         lyricsActiveTextFormat_.Reset();
         lyricsActiveFitTextFormat_.Reset();
+        for (auto& entry : lyricsMeasureCache_) entry = LyricsMeasureCacheEntry{};
+        lyricsMeasureUse_ = 0;
         roundStroke_.Reset();
         lookupBodyFormat_.Reset();
         lookupExampleFormat_.Reset();
         lookupFormatScale_ = -1.0f;
         lookupFormatFamily_.clear();
         lookupFit_ = {};
-        karaokeCache_.layout.Reset();
         lyricsTextFormat_.Reset();
         lyricsSmallTextFormat_.Reset();
         micOffFormat_.Reset();
@@ -24794,6 +24865,10 @@ class Renderer {
         idleWeatherIconWidthCache_.valid = false;
         idleAqiWidthCache_.valid = false;
         idleTransferWidthCache_.valid = false;
+        for (auto& entry : lyricsMeasureCache_) {
+            entry = LyricsMeasureCacheEntry{};
+        }
+        lyricsMeasureUse_ = 0;
 
         textFormat_ = nullptr;
         smallTextFormat_ = nullptr;
@@ -24995,8 +25070,6 @@ class Renderer {
         lyricsActiveTextFormatSize_ = -1.0f;
         lyricsActiveFitTextFormat_.Reset();
         lyricsActiveFitTextFormatSize_ = -1.0f;
-        karaokeCache_.layout.Reset();
-        karaokeCache_.valid = false;
 
         // Collapsed lyric layouts were built from the old font; rebuild them.
         collapsedLyricCur_ = CollapsedLyricLine{};
@@ -25285,6 +25358,7 @@ class Renderer {
         raisedStrongBrush_.Reset();
         depthGrad_ = LinearGradientSlot{};
         trackGrad_ = LinearGradientSlot{};
+        lyricsKaraokeGlow_ = LinearGradientSlot{};
         bloomGrad_ = RadialGradientSlot{};
         clockHaze_ = {};
         clockHalo_ = {};
@@ -27798,6 +27872,41 @@ class Renderer {
         return lyricsColorBrush_.Get();
     }
 
+    bool EnsureLyricsMeasureLayout(const wchar_t* text, UINT32 textLength, IDWriteTextFormat* format,
+                                   float width, float height, ComPtr<IDWriteTextLayout>* out,
+                                   float* measuredWidth) {
+        if (!text || !textLength || !format || !dwriteFactory_ || !out || !measuredWidth) return false;
+        LyricsMeasureCacheEntry* hit = nullptr;
+        for (auto& entry : lyricsMeasureCache_) {
+            if (entry.layout && entry.format == format && entry.width == width && entry.height == height &&
+                entry.text.size() == textLength && std::equal(entry.text.begin(), entry.text.end(), text)) {
+                hit = &entry;
+                break;
+            }
+        }
+        if (!hit) {
+            hit = &lyricsMeasureCache_[0];
+            for (auto& entry : lyricsMeasureCache_) {
+                if (!entry.layout || entry.used < hit->used) hit = &entry;
+            }
+            hit->layout.Reset();
+            if (FAILED(dwriteFactory_->CreateTextLayout(text, textLength, format, width, height,
+                                                        &hit->layout)) || !hit->layout) {
+                out->Reset();
+                return false;
+            }
+            hit->text.assign(text, text + textLength);
+            hit->format = format;
+            hit->width = width;
+            hit->height = height;
+            hit->layout->GetMetrics(&hit->metrics);
+        }
+        hit->used = ++lyricsMeasureUse_;
+        *out = hit->layout;
+        *measuredWidth = hit->metrics.widthIncludingTrailingWhitespace;
+        return true;
+    }
+
     void DrawLyricTextLayoutWithShadow(IDWriteTextLayout* layout, D2D1_POINT_2F origin,
                                        const Settings& settings, float opacity) {
         if (!layout) return;
@@ -27811,163 +27920,36 @@ class Renderer {
     }
 
     // Karaoke effect: a soft wave rides the wipe boundary across the active line.
-    // The layout and per-cluster rects are cached (karaokeCache_) and only rebuilt
-    // when the line changes.
+    // Text layout measurement is cached separately; the paint path below never
+    // rebuilds DirectWrite layouts or gradient resources for an audio frame.
+    // glyph several times on every audio frame, which made the unplayed -> played
+    // wipe miss compositor deadlines on longer lines. The moving edge glow below
+    // still supplies the transition cue; text itself is rendered only twice.
     void DrawKaraokeLetterPop(const wchar_t* text, UINT32 textLength, IDWriteTextFormat* format,
                               D2D1_RECT_F lineRect, float wipeX, float baseOpacity,
                               float unsungOpacity, bool glowEnabled, float glowStrength,
                               const Settings& settings) {
-        if (!text || textLength == 0 || !format || baseOpacity <= 0.01f) {
-            return;
-        }
+        (void)glowEnabled;
+        (void)glowStrength;
+        if (!text || textLength == 0 || !format || baseOpacity <= 0.01f) return;
+        if (lineRect.right <= lineRect.left || lineRect.bottom <= lineRect.top) return;
 
-        const float layoutWidth = lineRect.right - lineRect.left;
-        const float layoutHeight = lineRect.bottom - lineRect.top;
-        if (layoutWidth <= 0.0f || layoutHeight <= 0.0f) {
-            return;
-        }
+        const D2D1_RECT_F shadowRect = D2D1::RectF(
+            lineRect.left + 1.0f, lineRect.top + 1.0f,
+            lineRect.right + 1.0f, lineRect.bottom + 1.0f);
+        if (ID2D1SolidColorBrush* shadow = LyricsBrush(settings.lyricsShadowColor, baseOpacity * 0.65f))
+            target_->DrawTextW(text, textLength, format, shadowRect, shadow, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        if (ID2D1SolidColorBrush* unsung = LyricsBrush(settings.lyricsUnplayedColor,
+                                                        baseOpacity * unsungOpacity))
+            target_->DrawTextW(text, textLength, format, lineRect, unsung, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 
-        const std::wstring textView(text, textLength);
-        if (karaokeCache_.text != textView || karaokeCache_.format != format ||
-            std::fabs(karaokeCache_.layoutWidth - layoutWidth) > 0.5f ||
-            std::fabs(karaokeCache_.layoutHeight - layoutHeight) > 0.5f ||
-            !karaokeCache_.layout) {
-            karaokeCache_.layout.Reset();
-            karaokeCache_.clusters.clear();
-            karaokeCache_.valid = false;
-            karaokeCache_.text = textView;
-            karaokeCache_.format = format;
-            karaokeCache_.layoutWidth = layoutWidth;
-            karaokeCache_.layoutHeight = layoutHeight;
-
-            dwriteFactory_->CreateTextLayout(text, textLength, format, layoutWidth, layoutHeight,
-                                             &karaokeCache_.layout);
-            if (karaokeCache_.layout) {
-                // Walk shaped glyph clusters (not raw UTF-16 units) so scripts like
-                // Devanagari, where one letter is several code units, stay intact.
-                UINT32 clusterCount = 0;
-                karaokeCache_.layout->GetClusterMetrics(nullptr, 0, &clusterCount);
-                if (clusterCount > 0) {
-                    std::vector<DWRITE_CLUSTER_METRICS> rawClusters(clusterCount);
-                    if (SUCCEEDED(karaokeCache_.layout->GetClusterMetrics(rawClusters.data(), clusterCount,
-                                                                          &clusterCount))) {
-                        karaokeCache_.clusters.reserve(clusterCount);
-                        UINT32 clusterStart = 0;
-                        for (UINT32 c = 0; c < clusterCount; ++c) {
-                            const UINT32 clusterLength = rawClusters[c].length;
-                            const UINT32 i = clusterStart;
-                            clusterStart += clusterLength;
-
-                            KaraokeLayoutCache::ClusterInfo info;
-                            info.textStart = i;
-                            info.textLength = clusterLength;
-                            info.isWhitespace = rawClusters[c].isWhitespace || clusterLength == 0;
-
-                            if (!info.isWhitespace) {
-                                DWRITE_HIT_TEST_METRICS hit{};
-                                UINT32 hitCount = 0;
-                                if (SUCCEEDED(karaokeCache_.layout->HitTestTextRange(
-                                        i, clusterLength, 0.0f, 0.0f, &hit, 1, &hitCount)) &&
-                                    hitCount > 0 && hit.width > 0.0f) {
-                                    info.rect = D2D1::RectF(hit.left, hit.top, hit.left + hit.width,
-                                                            hit.top + hit.height);
-                                } else {
-                                    info.isWhitespace = true;
-                                }
-                            }
-
-                            karaokeCache_.clusters.push_back(info);
-                        }
-                        karaokeCache_.valid = true;
-                    }
-                }
-            }
-        }
-
-        if (!karaokeCache_.valid) {
-            // Plain two-pass wipe if the layout could not be built.
-            const D2D1_RECT_F shadowRect = D2D1::RectF(lineRect.left + 1.0f, lineRect.top + 1.0f,
-                                                       lineRect.right + 1.0f, lineRect.bottom + 1.0f);
-            if (ID2D1SolidColorBrush* shadow = LyricsBrush(settings.lyricsShadowColor, baseOpacity * 0.7f))
-                target_->DrawTextW(text, textLength, format, shadowRect, shadow, D2D1_DRAW_TEXT_OPTIONS_CLIP);
-            if (ID2D1SolidColorBrush* unsung = LyricsBrush(settings.lyricsUnplayedColor, baseOpacity * unsungOpacity))
-                target_->DrawTextW(text, textLength, format, lineRect, unsung, D2D1_DRAW_TEXT_OPTIONS_CLIP);
-            if (wipeX > lineRect.left) {
-                D2D1_RECT_F sungClip = D2D1::RectF(lineRect.left, lineRect.top,
-                                                   std::min(wipeX, lineRect.right), lineRect.bottom);
-                target_->PushAxisAlignedClip(sungClip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-                if (ID2D1SolidColorBrush* sungBrush = LyricsBrush(settings.lyricsPlayedColor, baseOpacity))
-                    target_->DrawTextW(text, textLength, format, lineRect, sungBrush,
-                                       D2D1_DRAW_TEXT_OPTIONS_CLIP);
-                target_->PopAxisAlignedClip();
-            }
-            return;
-        }
-
-        constexpr float kWaveTrailWidth = 150.0f;
-        constexpr float kWaveLeadWidth = 46.0f;
-        constexpr int kGlowStampCount = 4;
-        constexpr float kGlowRadius = 0.85f;
-        constexpr float kGlowAlpha = 0.075f;
-
-        for (const auto& cluster : karaokeCache_.clusters) {
-            if (cluster.isWhitespace) {
-                continue;
-            }
-
-            const D2D1_RECT_F hitRect = D2D1::RectF(
-                cluster.rect.left + lineRect.left, cluster.rect.top + lineRect.top,
-                cluster.rect.right + lineRect.left, cluster.rect.bottom + lineRect.top);
-
-            const float charCenterX = (hitRect.left + hitRect.right) * 0.5f;
-            const float distFromWipe = charCenterX - wipeX;  // <= 0 means already sung
-
-            float pop;
-            if (distFromWipe <= 0.0f) {
-                const float t = Clamp(-distFromWipe / kWaveTrailWidth, 0.0f, 1.0f);
-                pop = 0.5f * (1.0f + std::cos(t * 3.14159265f));
-            } else {
-                const float t = Clamp(distFromWipe / kWaveLeadWidth, 0.0f, 1.0f);
-                pop = 0.5f * (1.0f + std::cos(t * 3.14159265f));
-            }
-
-            const bool sung = distFromWipe <= 0.0f;
-            D2D1_RECT_F charRect = D2D1::RectF(hitRect.left, lineRect.top, lineRect.right, lineRect.bottom);
-            const wchar_t* clusterText = text + cluster.textStart;
-            if (ID2D1SolidColorBrush* shadow = LyricsBrush(settings.lyricsShadowColor, baseOpacity * 0.65f)) {
-                const D2D1_RECT_F shadowRect = D2D1::RectF(charRect.left + 1.0f, charRect.top + 1.0f,
-                                                           charRect.right + 1.0f, charRect.bottom + 1.0f);
-                target_->DrawTextW(clusterText, cluster.textLength, format, shadowRect, shadow,
-                                   D2D1_DRAW_TEXT_OPTIONS_CLIP);
-            }
-            if (glowEnabled && glowStrength > 0.01f && pop > 0.02f) {
-                const float alpha = kGlowAlpha * pop * baseOpacity * glowStrength;
-                if (alpha > 0.003f) {
-                    if (ID2D1SolidColorBrush* glowBrush = LyricsBrush(settings.lyricsPlayedColor, alpha)) {
-                        for (int s = 0; s < kGlowStampCount; ++s) {
-                            const float a = (2.0f * 3.14159265f * s) / kGlowStampCount;
-                            const float ox = std::cos(a) * kGlowRadius;
-                            const float oy = std::sin(a) * kGlowRadius;
-                            D2D1_RECT_F stampRect = D2D1::RectF(
-                                charRect.left + ox, charRect.top + oy,
-                                charRect.right + ox, charRect.bottom + oy);
-                            target_->DrawTextW(clusterText, cluster.textLength, format, stampRect,
-                                               glowBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
-                        }
-                    }
-                }
-            }
-
-            if (sung) {
-                if (ID2D1SolidColorBrush* sungBrush = LyricsBrush(settings.lyricsPlayedColor, baseOpacity))
-                    target_->DrawTextW(clusterText, cluster.textLength, format, charRect, sungBrush,
-                                       D2D1_DRAW_TEXT_OPTIONS_CLIP);
-            } else {
-                if (ID2D1SolidColorBrush* unsung = LyricsBrush(settings.lyricsUnplayedColor, baseOpacity * unsungOpacity))
-                    target_->DrawTextW(clusterText, cluster.textLength, format, charRect, unsung,
-                                       D2D1_DRAW_TEXT_OPTIONS_CLIP);
-            }
-        }
+        if (wipeX <= lineRect.left) return;
+        const D2D1_RECT_F sungClip = D2D1::RectF(
+            lineRect.left, lineRect.top, std::min(wipeX, lineRect.right), lineRect.bottom);
+        target_->PushAxisAlignedClip(sungClip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        if (ID2D1SolidColorBrush* sung = LyricsBrush(settings.lyricsPlayedColor, baseOpacity))
+            target_->DrawTextW(text, textLength, format, lineRect, sung, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        target_->PopAxisAlignedClip();
     }
 
     void DrawLyricsDashboard(const SharedState& state, D2D1_RECT_F rect, const Settings& settings,
@@ -28155,7 +28137,8 @@ class Renderer {
                     out->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
                     out->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
                 }
-                karaokeCache_.layout.Reset();  // cache is keyed by format pointer
+                for (auto& entry : lyricsMeasureCache_) entry = LyricsMeasureCacheEntry{};
+                lyricsMeasureUse_ = 0;
             };
 
             if (std::fabs(lyricsActiveTextFormatSize_ - activeFontSize) > 0.01f || !lyricsActiveTextFormat_) {
@@ -28255,14 +28238,9 @@ class Renderer {
                     IDWriteTextFormat* drawFormat = activeFormat;
 
                     ComPtr<IDWriteTextLayout> measureLayout;
-                    dwriteFactory_->CreateTextLayout(toDraw, toDrawLen, activeFormat,
-                                                     availableWidth, lineHeight, &measureLayout);
                     float textWidth = availableWidth;
-                    if (measureLayout) {
-                        DWRITE_TEXT_METRICS metrics{};
-                        measureLayout->GetMetrics(&metrics);
-                        textWidth = metrics.widthIncludingTrailingWhitespace;
-                    }
+                    EnsureLyricsMeasureLayout(toDraw, toDrawLen, activeFormat, availableWidth, lineHeight,
+                                              &measureLayout, &textWidth);
 
                     // Too wide for the active size: shrink just enough to fit.
                     if (textWidth > availableWidth && textWidth > 0.0f) {
@@ -28328,24 +28306,20 @@ class Renderer {
                             const float peakAlpha = kKaraokeGlowPeakAlpha * activeBlend * edgeFade * lyricsFxMix_;
                             const float peakOffset = trailWidth / (trailWidth + leadWidth);
                             D2D1_GRADIENT_STOP glowStops[3] = {
-                                {0.0f, D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.0f)},
+                                {0.0f, D2D1::ColorF(settings.lyricsPlayedColor.r, settings.lyricsPlayedColor.g,
+                                                    settings.lyricsPlayedColor.b, 0.0f)},
                                 {peakOffset, D2D1::ColorF(settings.lyricsPlayedColor.r, settings.lyricsPlayedColor.g,
-                                                        settings.lyricsPlayedColor.b, peakAlpha * settings.lyricsPlayedColor.a)},
-                                {1.0f, D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.0f)},
+                                                        settings.lyricsPlayedColor.b, settings.lyricsPlayedColor.a)},
+                                {1.0f, D2D1::ColorF(settings.lyricsPlayedColor.r, settings.lyricsPlayedColor.g,
+                                                    settings.lyricsPlayedColor.b, 0.0f)},
                             };
-                            ComPtr<ID2D1GradientStopCollection> glowStopCollection;
-                            target_->CreateGradientStopCollection(glowStops, 3, &glowStopCollection);
-                            if (glowStopCollection) {
-                                ComPtr<ID2D1LinearGradientBrush> glowBrush;
-                                target_->CreateLinearGradientBrush(
-                                    D2D1::LinearGradientBrushProperties(
-                                        D2D1::Point2F(wipeX - trailWidth, y),
-                                        D2D1::Point2F(wipeX + leadWidth, y)),
-                                    glowStopCollection.Get(), &glowBrush);
-                                if (glowBrush) {
-                                    target_->DrawTextW(toDraw, toDrawLen, drawFormat, activeLineRect,
-                                                       glowBrush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
-                                }
+                            if (ID2D1LinearGradientBrush* glowBrush = UseLinearGradient(
+                                    lyricsKaraokeGlow_, glowStops, 3,
+                                    D2D1::Point2F(wipeX - trailWidth, y),
+                                    D2D1::Point2F(wipeX + leadWidth, y))) {
+                                glowBrush->SetOpacity(peakAlpha);
+                                target_->DrawTextW(toDraw, toDrawLen, drawFormat, activeLineRect,
+                                                   glowBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
                             }
                         }
                     } else {
@@ -30785,9 +30759,9 @@ class Renderer {
         sideLyricIdx_ = -2;
         lyricsActiveTextFormat_.Reset();
         lyricsActiveFitTextFormat_.Reset();
+        for (auto& entry : lyricsMeasureCache_) entry = LyricsMeasureCacheEntry{};
+        lyricsMeasureUse_ = 0;
         lyricsActiveTextFormatSize_ = lyricsActiveFitTextFormatSize_ = -1.0f;
-        karaokeCache_.layout.Reset();
-        karaokeCache_.valid = false;
         immFormat_.Reset();
         immCache_.clear();
         immFmtScale_ = -1.0f;
@@ -34975,8 +34949,6 @@ class Renderer {
     MarqueeLayoutCache marqueeSongArtistCache_;
 
     // ── Lyrics tab state ─────────────────────────────────────────────────────
-    KaraokeLayoutCache karaokeCache_;
-
     // ── Collapsed lyrics state ───────────────────────────────────────────────
     CollapsedLyricLine collapsedLyricCur_;
     CollapsedLyricLine collapsedLyricPrev_;
@@ -35018,6 +34990,7 @@ class Renderer {
     float immFmtScale_ = -1.0f;
     std::wstring immFmtFamily_;
     MarqueeLayoutCache marqueeImmersiveCache_;
+    LinearGradientSlot lyricsKaraokeGlow_;
     LinearGradientSlot immKaraokeGrad_;
     float lyricsScrollPos_ = 0.0f;
     float lyricsScrollAnimStartPos_ = 0.0f;
@@ -35027,6 +35000,9 @@ class Renderer {
     int lyricsHighlightIndex_ = -1;
     int lyricsHighlightPrevIndex_ = -1;
     double lyricsHighlightFadeStartTime_ = -1.0;
+    LyricsMeasureCacheEntry lyricsMeasureCache_[4];
+    uint64_t lyricsMeasureUse_ = 0;
+
     ComPtr<IDWriteTextFormat> lyricsActiveTextFormat_;
     float lyricsActiveTextFormatSize_ = -1.0f;
     ComPtr<IDWriteTextFormat> lyricsActiveFitTextFormat_;
@@ -38312,6 +38288,8 @@ DWORD WINAPI RenderThreadProc(void*) {
     wc.hInstance = GetModuleHandleW(nullptr);
     wc.lpszClassName = kWindowClass;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hIcon = LoadIconW(wc.hInstance, MAKEINTRESOURCEW(1));
+    wc.hIconSm = wc.hIcon;
     RegisterClassExW(&wc);
 
     HWND hwnd = CreateWindowExW(
@@ -38453,6 +38431,7 @@ DWORD WINAPI RenderThreadProc(void*) {
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
+        if (RefreshRustyFilesLook(false)) LoadSettings();
         const auto frameSettings = CurrentSettings();
 
         BindVolumeEndpoint();
@@ -38727,26 +38706,33 @@ DWORD WINAPI RenderThreadProc(void*) {
 
         static HWND overlapWindow=nullptr;
         static double nextOverlapScan=0.0;
-        if (frameSettings->pillZOrderMode!=PillZOrderMode::AlwaysOnTop && now>=nextOverlapScan) {
-            overlapWindow=(!g_isFullscreen.load(std::memory_order_relaxed) && widthSpring.value>1.0f)
-                ? FindPillOverlapWindow(hwnd,pillRect) : nullptr;
+        // Probe the unfiltered natural geometry, never the animated/hidden size.
+        // A scope change must not remove its own overlap and oscillate on/off.
+        Activity natural=primary;
+        if(pinned || g_clickExpanded.load()) {natural.width=380.0f*frameSettings->sizeScale;natural.height=184.0f*frameSettings->sizeScale;}
+        else if(natural.kind==IslandKind::Media){auto m=renderer->MeasureMediaPill(snapshot,*frameSettings);natural.width=m.totalWidth*frameSettings->sizeScale;natural.height=m.height*frameSettings->sizeScale;}
+        else if(natural.kind==IslandKind::Idle){auto m=renderer->MeasureIdleStrip(snapshot,*frameSettings,now);natural.width=m.totalWidth*frameSettings->sizeScale;natural.height=m.totalHeight*frameSettings->sizeScale;}
+        const auto probeStage=ComputeStageLayout(*frameSettings,natural.width,natural.height);
+        RECT overlapProbe{probeStage.origin.x+static_cast<LONG>(probeStage.pillLeft),probeStage.origin.y+static_cast<LONG>(probeStage.pillTop),
+            probeStage.origin.x+static_cast<LONG>(probeStage.pillLeft+natural.width),probeStage.origin.y+static_cast<LONG>(probeStage.pillTop+natural.height)};
+        if (now>=nextOverlapScan) {
+            overlapWindow=frameSettings->pillZOrderMode!=PillZOrderMode::AlwaysOnTop
+                ? FindPillOverlapWindow(hwnd,overlapProbe) : nullptr;
             g_currentPillOverlapWindow=overlapWindow;
             nextOverlapScan=now+0.20;
         }
         // A capsule covered by another window is not actually under the pointer;
         // do not steal topmost/expand behavior from that foreground application.
-        if (overlapWindow && IsAboveInZOrder(overlapWindow,hwnd)) hover=false;
-        ApplyPillZOrder(hwnd,overlapWindow,frameSettings->pillZOrderMode,hover);
+        if (frameSettings->pillZOrderMode!=PillZOrderMode::HideOnOverlap && overlapWindow && IsAboveInZOrder(overlapWindow,hwnd)) hover=false;
+        ApplyPillZOrder(hwnd,frameSettings->pillZOrderMode==PillZOrderMode::HideOnOverlap?nullptr:overlapWindow,frameSettings->pillZOrderMode,hover);
         const bool hideForOverlap=PillShouldHideForOverlap(frameSettings->pillZOrderMode,overlapWindow!=nullptr);
 
         // Only leaving the island arms this deadline. Outside movement, wheel
         // events and clicks neither reset nor extend it. Returning cancels it.
-        const bool timedHold = frameSettings->expandHoldSeconds > 0;
-        UpdateExpandedLeaveHold(now, hover, frameSettings->expandOnHover,
-                                frameSettings->expandHoldSeconds, g_scrubbing.load(std::memory_order_relaxed));
+        UpdateExpandedLeaveHold(now,hover,frameSettings->expandOnHover,frameSettings->expandHoldSeconds,g_scrubbing.load(std::memory_order_relaxed));
 
         bool needsRender = false;
-        const bool clickHoldActive = timedHold && g_clickExpanded.load(std::memory_order_relaxed);
+        const bool clickHoldActive = g_clickExpanded.load(std::memory_order_relaxed);
 
         static bool prevOverlapSuppressed=false;
         if (hideForOverlap!=prevOverlapSuppressed) { needsRender=true; prevOverlapSuppressed=hideForOverlap; }
@@ -38794,8 +38780,7 @@ DWORD WINAPI RenderThreadProc(void*) {
             }
         }
 
-        bool isHoverExpanded = timedHold ? clickHoldActive :
-            (frameSettings->expandOnHover ? hover : (hover && g_clickExpanded.load(std::memory_order_relaxed)));
+        bool isHoverExpanded = clickHoldActive;
         // The top/bottom edge is crossed before the cursor reaches the dot.
         // Keep that narrow lane collapsed and allow a short approach from the side.
         static double micHoverSince = -1.0;
@@ -38912,7 +38897,9 @@ DWORD WINAPI RenderThreadProc(void*) {
         // reference raced LoadSettings() on Windhawk's settings thread, which
         // replaces the whole struct: a settings save landing mid-measure could
         // free the string while EnsureTextFormats was still comparing it.
-        const Settings& measureSettings = *frameSettings;
+        Settings effectiveSettings = *frameSettings;
+        ApplyOverlapContentPolicy(effectiveSettings, primary, secondary, hideForOverlap);
+        const Settings& measureSettings = effectiveSettings;
 
         if (primary.kind == IslandKind::Idle) {
             if (!isFullscreen && (pinned || isHoverExpanded)) {
@@ -38939,11 +38926,11 @@ DWORD WINAPI RenderThreadProc(void*) {
                 const MediaPillMetrics mediaMetrics = renderer->MeasureMediaPill(snapshot, measureSettings);
                 const float clockSection = mediaMetrics.sectionWidth;
                 float mediaWidth = mediaMetrics.totalWidth;
-                if (CollapsedLyricsActive(snapshot, *frameSettings)) {
+                if (CollapsedLyricsActive(snapshot, measureSettings)) {
                     mediaWidth = std::max(mediaWidth, kCollapsedLyricsWidth + clockSection);
                 }
                 primary.width = mediaWidth * frameSettings->sizeScale;
-                if (mediaMetrics.keepMainInfo) primary.height = mediaMetrics.height * frameSettings->sizeScale;
+                primary.height = mediaMetrics.height * frameSettings->sizeScale;
             }
         }
 
@@ -38992,22 +38979,15 @@ DWORD WINAPI RenderThreadProc(void*) {
             secondary.reset();
         }
 
-        if (hideForOverlap && frameSettings->overlapHideMode==OverlapHideMode::MediaInfo) {
-            if (primary.kind==IslandKind::Media) primary=ActivityForKind(IslandKind::Idle,*frameSettings,snapshot);
-            if (secondary && secondary->kind==IslandKind::Media) secondary.reset();
-        }
-        if (hideForOverlap && frameSettings->overlapHideMode==OverlapHideMode::MainPillInfo) {
-            if (primary.kind!=IslandKind::Media) primary.hideContent=true;
-            if (secondary && secondary->kind!=IslandKind::Media) secondary->hideContent=true;
-        }
-
         const bool fullscreenSuppressed =
             isFullscreen && !g_fullscreenOverrideVisible.load(std::memory_order_relaxed);
         // in hidden apps, don't let alerts or the mic/cam dots bring it back
         const bool appListSuppressed =
             fullscreenSuppressed && g_foregroundAppHidden.load(std::memory_order_relaxed);
         const bool overlapHideWhole=PillShouldHideEntireCapsule(frameSettings->pillZOrderMode,frameSettings->overlapHideMode,overlapWindow!=nullptr);
-        if (overlapHideWhole ||
+        const bool overlapHideEmpty=hideForOverlap && frameSettings->overlapHideMode==OverlapHideMode::MainPillInfo &&
+            primary.kind==IslandKind::Idle && primary.width<=0.0f;
+        if (overlapHideWhole || overlapHideEmpty ||
             ((fullscreenSuppressed || (isHidden && !isHoverExpanded)) && (!privacyActive || appListSuppressed) &&
              !pinned && (!isTransientAlert || appListSuppressed || (fullscreenSuppressed && recentTrackChange)))) {
             primary.width = 0.0f;
@@ -39493,20 +39473,12 @@ DWORD WINAPI RenderThreadProc(void*) {
         if (needsRender) {
             // When Ctrl+hover click-through is active, reduce pill opacity so the
             // island becomes visually see-through to match the pass-through behavior.
-            Settings renderSettings = *frameSettings;
-            renderSettings.suppressMainInfoOnOverlap=hideForOverlap &&
-                frameSettings->overlapHideMode==OverlapHideMode::MainPillInfo;
-            if(frameSettings->pillZOrderMode==PillZOrderMode::AlwaysOnTop)
-                renderSettings.pillOpacity=frameSettings->pillTopOpacity/100.0f;
+            Settings renderSettings = effectiveSettings;
             if (ctrlHoverCT) {
                 // The presentation fade affects the whole window exactly once.
                 // The separate DWM window still blurs and can intercept clicks.
                 // Sync hides it for this frame; the saved material is restored on release.
                 renderSettings.backdropMaterial = BackdropMaterial::None;
-            } else if (renderSettings.themePreset == ThemePreset::Graphite && g_pillOpacityOverride.load() < 0 &&
-                       frameSettings->pillZOrderMode!=PillZOrderMode::AlwaysOnTop) {
-                const bool isExpanded = isHoverExpanded || pinned || isTransientAlert || (widthSpring.value > 260.0f);
-                renderSettings.pillOpacity = isExpanded ? 0.98f : 0.88f;
             }
             // No usable backdrop (old Windows / effects off): keep the solid background.
             if (renderSettings.backdropMaterial != BackdropMaterial::None &&
@@ -40414,12 +40386,20 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         } else if (wcscmp(argv[i], L"--quit") == 0) requestQuit = true;
         else if (wcscmp(argv[i], L"--self-test") == 0) selfTest = true;
         else if (wcscmp(argv[i], L"--diagnostics") == 0) diagnostics = true;
+        else if (wcscmp(argv[i], L"--isolated") == 0) g_portIsolated = true;
         else if (wcscmp(argv[i], L"--uninstall") == 0) uninstall = true;
         else if (wcscmp(argv[i], L"--prepare-catalog") == 0) prepareCatalog = true;
         else if (wcscmp(argv[i], L"--refresh-catalog") == 0) refreshCatalog = true;
     }
     LocalFree(argv);
 
+    if (g_portIsolated) {
+        // Profile-scoped identity keeps regression/UI fixtures off the live desktop app.
+        unsigned long long hash=14695981039346656037ull;
+        for(auto c:dataDir){hash^=static_cast<unsigned long long>(towlower(c));hash*=1099511628211ull;}
+        swprintf_s(kWindowClass,L"WinIsland.Overlay.Test.%llx",hash);
+        swprintf_s(kAppQuitEventName,L"Local\\WinIsland.Application.Test.%llx",hash);
+    }
     const std::wstring quitEventName = kAppQuitEventName;
     if (requestQuit) {
         HANDLE event = OpenEventW(EVENT_MODIFY_STATE, FALSE, quitEventName.c_str());
@@ -40434,18 +40414,18 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         const std::wstring fullPath(exePath, n);
         const size_t slash = fullPath.find_last_of(L"\\/");
         const std::wstring exeDir = slash == std::wstring::npos ? L"." : fullPath.substr(0, slash);
-        // Only a real versioned installation shares its parent data directory.
-        dataDir = exeDir + L"\\data";
-        const auto parent = exeDir.substr(0,exeDir.find_last_of(L"\\/"));
-        SharedJson::Json marker;
-        if (EqualsNoCase(parent.substr(parent.find_last_of(L"\\/")+1),IslandCatalog::id) &&
-            EqualsNoCase(exeDir, parent + L"\\" WIN_ISLAND_VERSION) &&
-            PortReadJson(parent + L"\\installed.json", &marker) && marker.Str("exe")=="win-island.exe" &&
-            marker.Str("version")==WIN_ISLAND_VERSION_UTF8) dataDir=parent + L"\\data";
+        // Keep portable settings beside the executable; explicit launcher data-dir still wins.
+        dataDir = exeDir;
     }
     g_portStoragePath = dataDir;
-    if (uninstall) return IslandCatalog::Uninstall() ? 0 : 11;
+    if (uninstall) {
+        // Remove only the startup entry owned by this exact executable/profile;
+        // never touch another Win Island installation or an unrelated entry.
+        const bool startupOk = !DesktopIntegration::StartupEnabled() || DesktopIntegration::SetStartup(false);
+        return startupOk && IslandCatalog::Uninstall() ? 0 : 11;
+    }
     if (!CreateDirectoryW(dataDir.c_str(),nullptr) && GetLastError()!=ERROR_ALREADY_EXISTS) return 3;
+    if (!DesktopIntegration::MigrateLegacyData(dataDir)) return 3;
     if (prepareCatalog || refreshCatalog) return IslandCatalog::Prepare(refreshCatalog) ? 0 : 12;
     g_portSettingsPath = explicitSettingsPath.empty() ? dataDir + L"\\settings.json" : explicitSettingsPath;
     g_portValuesPath = dataDir + L"\\runtime-values.json";
@@ -40502,7 +40482,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         return 0;
     }
 
-    const std::wstring mutexName = L"Local\\WinIsland.Application";
+    const std::wstring mutexName = g_portIsolated ? std::wstring(kAppQuitEventName)+L".Instance" : L"Local\\WinIsland.Application";
     HANDLE instanceMutex = CreateMutexW(nullptr, TRUE, mutexName.c_str());
     if (!instanceMutex) return 4;
     if (GetLastError() == ERROR_ALREADY_EXISTS) {

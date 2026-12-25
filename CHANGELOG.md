@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.2
+
+- Added an original underwater bouncing-color-balls logo in SVG, PNG and Windows icon formats; the icon is embedded in the EXE and included in the portable package.
+- Added an explicit per-user Windows startup option, version display and installed-font dropdowns for the global, main-pill and lyrics font fields. Isolated tests cannot change the real startup entry.
+- Notification sources can be discovered from registered Windows notification senders without waiting for a new toast; refreshes retain known and blocked entries during transient read failures.
+- Renamed the setting to main-pill **transparency**. It applies in every window-order mode, and larger values mean more transparency. Legacy opacity keys remain readable for migration.
+- Separated expanded-page leave delay from idle whole-island hiding. A zero expanded delay disables that collapse timer; overlap-hide scope is now inert in other z-order modes and partial hiding remeasures the remaining layout.
+- Portable settings and runtime data are created beside the EXE. The optional RustyFiles catalog remains an explicit account-level override, does not modify the host, and removes only its own startup entry during matching uninstall.
+
+- Karaoke lyrics now use a cached text-layout path, a bounded multi-line measurement cache and a reusable wipe glow. The unplayed-to-played transition avoids per-frame DirectWrite and gradient allocations while preserving fractional wipe progress.
+- Added live `RUSTYFILES_LOOK` / `look.json` integration for theme, palette, accent, font, text size, language and material, with a one-second change probe and an opt-out setting. Glass uses Acrylic when the native HyperGlass backend is unavailable.
+- Added repository-only add-on contract CI, a pinned v0.1.2 RustyFiles entry draft and synthetic market screenshots; no user manifest or host installation is changed by CI.
+
 ## 0.1.1
 
 - Added a three-mode window-order setting: automatic (default), always-on-top, and hide-on-overlap.

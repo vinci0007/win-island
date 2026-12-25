@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="water" x1="80" y1="62" x2="420" y2="462" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#07162e"/><stop offset=".52" stop-color="#10345b"/><stop offset="1" stop-color="#07152b"/>
+    </linearGradient>
+    <radialGradient id="orb" cx=".35" cy=".27" r=".78">
+      <stop stop-color="#fff5bc"/><stop offset=".18" stop-color="#ffac70"/><stop offset=".42" stop-color="#f153ce"/><stop offset=".68" stop-color="#6c67ff"/><stop offset=".87" stop-color="#28d5ee"/><stop offset="1" stop-color="#1586bd"/>
+    </radialGradient>
+    <linearGradient id="wave" x1="86" y1="0" x2="425" y2="0" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#47ebd0" stop-opacity="0"/><stop offset=".27" stop-color="#4de8e4"/><stop offset=".68" stop-color="#77aaff"/><stop offset="1" stop-color="#e47bff" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="shine" cx=".32" cy=".2" r=".75"><stop stop-color="#fff" stop-opacity=".68"/><stop offset=".4" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <filter id="glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="14" result="b"/><feColorMatrix in="b" type="matrix" values=".1 0 0 0 .08 0 .35 0 0 .14 0 0 .9 0 .55 0 0 0 .8 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <clipPath id="round"><rect x="22" y="22" width="468" height="468" rx="128"/></clipPath>
+  </defs>
+  <g clip-path="url(#round)">
+    <rect width="512" height="512" fill="url(#water)"/>
+    <path d="M-10 113c73-39 138-37 202-7s124 35 190 1 104-31 150-9v49c-61-23-106-19-163 12s-127 34-195 2S53 131-10 168z" fill="#62e4ef" opacity=".08"/>
+    <path d="M-22 359c72-51 132-49 207-14s139 45 202 6 98-38 151-14v44c-63-19-105-9-164 22s-130 31-200 0S47 373-22 410z" fill="#db7cff" opacity=".1"/>
+    <path d="M68 260c52-37 105-46 164-20s100 27 158-3 87-25 128-8" fill="none" stroke="url(#wave)" stroke-width="5" stroke-linecap="round" opacity=".85"/>
+    <path d="M57 286c63-25 107-27 166-7s107 22 158-1 93-23 139-9" fill="none" stroke="url(#wave)" stroke-width="2.5" stroke-linecap="round" opacity=".42"/>
+    <ellipse cx="256" cy="248" rx="126" ry="117" fill="#38d9ed" opacity=".22" filter="url(#glow)"/>
+    <circle cx="256" cy="237" r="91" fill="url(#orb)" filter="url(#glow)"/>
+    <circle cx="256" cy="237" r="91" fill="url(#shine)"/>
+    <ellipse cx="227" cy="202" rx="28" ry="13" fill="#fff" opacity=".6" transform="rotate(-27 227 202)"/>
+    <circle cx="198" cy="220" r="5" fill="#fff" opacity=".55"/>
+    <path d="M179 332c45 22 109 30 157 13" fill="none" stroke="#adfaff" stroke-width="4" stroke-linecap="round" opacity=".6"/>
+    <path d="M158 350c58 34 137 36 197 10" fill="none" stroke="url(#wave)" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="142" cy="183" r="7" fill="#69eeff" opacity=".9"/><circle cx="376" cy="182" r="5" fill="#f3a7ff" opacity=".9"/>
+    <circle cx="350" cy="143" r="3" fill="#d7ffff" opacity=".7"/><circle cx="164" cy="140" r="4" fill="#a8caff" opacity=".8"/>
+    <circle cx="388" cy="322" r="4" fill="#62eced" opacity=".75"/><circle cx="120" cy="315" r="3" fill="#e4a7ff" opacity=".8"/>
+    <rect x="23.5" y="23.5" width="465" height="465" rx="127" fill="none" stroke="#bcecff" stroke-opacity=".24" stroke-width="3"/>
+  </g>
+</svg>

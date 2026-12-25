@@ -29,6 +29,7 @@ int wmain(int argc, wchar_t** argv) {
     g_portSettingsPath = g_portStoragePath + L"\\settings.json";
     g_portValuesPath = g_portStoragePath + L"\\runtime-values.json";
     g_portLogPath = g_portStoragePath + L"\\regression.log";
+    g_portNotificationSourcesPath = g_portStoragePath + L"\\notification-sources.json";
     if (!PortReloadSettingsJson()) return 3;
     PortReloadRuntimeValues();
     LoadSettings();
@@ -52,6 +53,57 @@ int wmain(int argc, wchar_t** argv) {
               PillShouldHideEntireCapsule(PillZOrderMode::HideOnOverlap,OverlapHideMode::WholeCapsule,true) &&
               !PillShouldHideEntireCapsule(PillZOrderMode::HideOnOverlap,OverlapHideMode::MediaInfo,true),
           "overlap hide scope distinguishes whole capsule from partial media/info hiding");
+    check(PillAlphaForTransparency(0)==1.0f && PillAlphaForTransparency(25)==0.75f &&
+              PillAlphaForTransparency(100)==0.0f && PillAlphaForTransparency(140)==0.0f,
+          "higher user-facing transparency always yields lower surface alpha");
+    {
+        Settings policy{};policy.pillZOrderMode=PillZOrderMode::Automatic;policy.overlapHideMode=OverlapHideMode::WholeCapsule;
+        Activity main{};main.kind=IslandKind::Media;main.width=450;main.height=120;
+        std::optional<Activity> extra;policy.mediaKeepMainInfo=true;policy.mediaPillClock=true;
+        ApplyOverlapContentPolicy(policy,main,extra,true);
+        check(policy.mediaKeepMainInfo&&!policy.suppressMainInfoOnOverlap&&main.kind==IslandKind::Media,
+              "overlap scope is inert in automatic mode");
+        policy.pillZOrderMode=PillZOrderMode::HideOnOverlap;policy.overlapHideMode=OverlapHideMode::MainPillInfo;
+        ApplyOverlapContentPolicy(policy,main,extra,true);
+        check(policy.suppressMainInfoOnOverlap&&!policy.mediaKeepMainInfo&&!policy.mediaPillClock&&main.kind==IslandKind::Media,
+              "hide-main-info retains media while removing and remeasuring the main section");
+        policy.overlapHideMode=OverlapHideMode::MediaInfo;main.kind=IslandKind::Media;main.width=450;main.height=120;
+        policy.mediaKeepMainInfo=true;policy.mainPillMediaSourcesVertical=true;policy.collapsedLyrics=true;policy.lyrics=true;
+        ApplyOverlapContentPolicy(policy,main,extra,true);
+        check(main.kind==IslandKind::Idle&&!policy.mainPillMediaSourcesVertical&&!policy.collapsedLyrics&&!policy.lyrics,
+              "hide-media replaces media with normally measured main information");
+        policy.overlapHideMode=OverlapHideMode::MainPillInfo;main.kind=IslandKind::Idle;main.width=220;main.height=44;
+        extra=Activity{};extra->kind=IslandKind::Idle;extra->width=180;
+        ApplyOverlapContentPolicy(policy,main,extra,true);
+        check(main.width==0&&main.height==0&&!extra,
+              "hide-main-info has no empty info capsule or retained empty layout slots");
+    }
+    {
+        const auto sources=g_notificationSources;
+        g_notificationSources.clear();
+        PortRememberNotificationSource(L"Synthetic Registered Sender");
+        const auto read=PortReadNotificationSources();
+        PortRememberNotificationSource(L"Synthetic Registered Sender");
+        check(read.size()==1&&read[0]==L"Synthetic Registered Sender"&&PortReadNotificationSources().size()==1,
+              "notification sources are persisted idempotently and do not require a visible toast");
+        g_notificationSources=sources;PortSaveNotificationSourcesLocked();
+    }
+    {
+        const std::wstring lookPath=g_portStoragePath+L"\\rustyfiles-look.json";
+        const std::string look=R"({"version":1,"theme":"dark","language":"en","accent":"#29F7FF","font":"Segoe UI","text_percent":112,"material":"acrylic","colors":{"window":"#20202066","content":"#14141473","text":"#FFFFFFF0","text_secondary":"#FFFFFFB3","border":"#FFFFFF14"}})";
+        check(PortWriteAtomic(lookPath,look)&&SetEnvironmentVariableW(L"RUSTYFILES_LOOK",lookPath.c_str())&&
+              RefreshRustyFilesLook(true),"RustyFiles look.json is discovered from the process environment");
+        const auto parsed=CurrentRustyFilesLook();
+        check(parsed.valid&&parsed.theme==L"dark"&&parsed.language==L"en"&&parsed.font==L"Segoe UI"&&
+              parsed.textPercent==112&&parsed.material==L"acrylic"&&parsed.secondaryColor==L"#FFFFFFB3",
+              "look.json theme, language, font, text size, material and palette are parsed");
+        LoadSettings();
+        const auto looked=CurrentSettings();
+        check(looked->fontFamily==L"Segoe UI"&&std::fabs(looked->textScale-1.12f)<0.001f&&
+              looked->backdropMaterial==BackdropMaterial::Acrylic&&looked->language==L"en",
+              "live look values are applied to the renderer settings");
+        DeleteFileW(lookPath.c_str());SetEnvironmentVariableW(L"RUSTYFILES_LOOK",nullptr);RefreshRustyFilesLook(true);LoadSettings();
+    }
     std::vector<uint8_t> impulse(33 * 33); impulse[16 * 33 + 16] = 255;
     const auto gaussian = CylinderLyrics::GaussianAlpha(impulse, 33, 33, 1.2f);
     check(gaussian[16 * 33 + 16] < 255 && gaussian[16 * 33 + 18] > 0,
@@ -82,6 +134,9 @@ int wmain(int argc, wchar_t** argv) {
     UpdateExpandedLeaveHold(1010, false, false, 3, false);
     UpdateExpandedLeaveHold(1013, false, false, 3, false);
     check(!g_clickExpanded, "click mode collapses only after exit delay");
+    g_clickExpanded=false;UpdateExpandedLeaveHold(1020,true,true,0,false);UpdateExpandedLeaveHold(1021,false,true,0,false);
+    check(g_clickExpanded&&g_clickExpandedUntil==0,"zero delay means an expanded card never auto-collapses");
+    g_clickExpanded=false;g_clickExpandedUntil=0;
 
     SYSTEMTIME date{}; date.wYear=2026; date.wMonth=2; date.wDay=17;
     auto lunar = ChineseLunarFor(date);
@@ -104,13 +159,13 @@ int wmain(int argc, wchar_t** argv) {
         s.lyrics=s.media=true;
     };
     Settings settings=GetSettingsCopy();enableTestModules(settings);settings.mainPillColumnLayoutEnabled=false;
-    check(settings.lyricsFontFamily==L"华文行楷" && settings.lyricsFontSizePt==13,
-          "lyrics default to 华文行楷 13pt");
+    check(settings.lyricsFontFamily==L"华文行楷" && settings.lyricsFontSizePt==17,
+          "lyrics default to 华文行楷 17pt");
     check(renderer.LyricsFormatFamilyForTest(settings)==L"华文行楷",
           "DirectWrite resolves the requested lyric family");
     check(renderer.LyricsFamilyInstalledForTest(L"Segoe UI"), "system DirectWrite fallback is available");
-    check(std::fabs(renderer.LyricsFormatSizeForTest(settings)-LyricsFontPointsToDip(13))<0.01f,
-          "13 typographic points convert to 17.333 DIPs");
+    check(std::fabs(renderer.LyricsFormatSizeForTest(settings)-LyricsFontPointsToDip(17))<0.01f,
+          "17 typographic points convert to 22.667 DIPs");
     Settings customLyrics=settings; customLyrics.lyricsFontFamily=L"Segoe UI"; customLyrics.lyricsFontSizePt=18;
     check(renderer.LyricsFormatFamilyForTest(customLyrics)==L"Segoe UI" &&
           std::fabs(renderer.LyricsFormatSizeForTest(customLyrics)-24.0f)<0.01f,
@@ -351,7 +406,7 @@ int wmain(int argc, wchar_t** argv) {
     configured.mainPillHardwareUpload=configured.mainPillHardwareDownload=true;configured.mainPillShowWeather=true;
     configured.mainPillTimeRowCount=2;configured.mainPillTimeRows={L"date,lunar",L"time,weekday",L"",L""};
     const auto configuredMetrics=renderer.MeasureIdleStrip(state,configured,NowSeconds());
-    check(configuredMetrics.columns.size()==5&&configuredMetrics.columns.front().index==0,"five default columns include the holiday countdown at the left");
+    check(configuredMetrics.columns.size()==4&&configuredMetrics.columns.front().index==1,"four configured columns follow the release default layout");
     configured.mainPillColumnCount=3;configured.mainPillColumns[0].contents=L"network";configured.mainPillColumns[1].contents=L"time";configured.mainPillColumns[2].contents=L"weather";
     const auto three=renderer.MeasureIdleStrip(state,configured,NowSeconds());
     check(three.columns.size()==3&&three.columns.front().blocks.front().kind==PillBlockKind::Network,"column count and content assignment control measured layout");

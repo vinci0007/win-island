@@ -1,10 +1,12 @@
 # Win Island
 
-**Windows 灵动岛独立版** · Windows x64 · `0.1.1` · MIT
+**Windows 灵动岛独立版** · Windows x64 · `0.1.2` · MIT
 
 Win Island 是对 [Dynamic Island for Windows](https://github.com/devcode90/Dynamic-Island-for-Windows) 的独立二次开发。上游由 **Himanshu（devcode90）** 创作，原始 MIT 许可证、版权声明及项目文件保存在 [`LICENSE`](LICENSE)、[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) 和 [`upstream/`](upstream/) 中。Win Island 不是原作者发布的版本，也不代表其背书。
 
 [English](README.en.md) · [发布与下载](https://github.com/vinci0007/win-island/releases) · [问题反馈](https://github.com/vinci0007/win-island/issues)
+
+![Win Island logo](assets/win-island-logo.png)
 
 > Windows x64 是目前唯一提供可运行二进制的目标平台。Linux / macOS Release 会附带源码归档，**不是**可执行版本；两个平台的原生移植尚未完成。自动回归与隔离 UI 测试也不等同于真实桌面交互或 RustyFiles 宿主验收。
 
@@ -15,24 +17,50 @@ Win Island 从独立 Windows 桌面程序运行，不需要 Windhawk 注入、Ru
 - Windows 灵动岛悬浮胶囊、媒体状态、歌词、频谱、通知与交互设置。
 - 时间、日期、农历与中国节日信息，包括独立展开节日卡片及自定义日期。
 - 系统概览、天气、传输和剪贴板等模块（受 Windows 能力、权限和设置影响）。
-- 中英文界面及可配置的外观和布局。
-- 窗口层级可选自动、始终置顶或窗口重叠时隐藏；置顶模式可选透明度，隐藏模式可选隐藏整岛、主胶囊信息或媒体信息。
+- 中英文界面，支持已安装字体下拉选择及可配置的外观和布局。
+- 窗口层级可选自动、始终置顶或窗口重叠时隐藏；主胶囊透明度独立于层级模式，数字越大越透明；隐藏模式可选隐藏整岛、主胶囊信息或媒体信息。
 - 可选的 RustyFiles 本地插件清单条目；此功能需用户显式配置，不是程序启动条件。
 
 ## 下载与运行
 
 1. 从 [Releases](https://github.com/vinci0007/win-island/releases) 下载 Windows 的 `win-island-版本号-x64.zip`。
 2. 将 ZIP **完整解压到可写目录**，不要从压缩包预览中启动。
-3. 运行 `win-island.exe`。首次启动会在程序目录旁创建 `data/settings.json` 等用户运行数据；请勿将运行数据或个人配置提交到仓库。
-4. 更新前退出程序并备份自己的 `data` 目录。程序没有安装器；删除程序目录前请先另行备份需要保留的数据。
+3. 运行 `win-island.exe`。首次启动会在 EXE 同一目录创建 `settings.json`、`runtime-values.json` 和日志等便携运行数据；不要把它们提交到仓库。若该目录已有旧版 `data/`，启动时只复制缺少的文件，不覆盖同名配置，旧目录保留作为备份。设置页可选择当前 Windows 用户是否登录后自动启动。
+4. 更新前退出程序，并备份 EXE 旁的 `settings.json`、运行数据和个人配置。程序没有安装器；替换版本时把旧配置文件原样留在同一目录。
 
 Linux / macOS Release 附带 `*-linux-source.tar.gz` 和 `*-macos-source.tar.gz` 源码归档。它们不包含可执行程序或兼容层，不能当成 Linux/macOS 版本启动；原生移植状态见 [`docs/PLATFORM-STATUS.md`](docs/PLATFORM-STATUS.md)。
 
-Release 包含 SHA-256 文件。PowerShell 可通过 `Get-FileHash .\win-island-0.1.1-x64.zip -Algorithm SHA256` 核对下载值。Windows 发行包未签名，首次运行可能出现 SmartScreen 提示；只从本仓库 Releases 获取并先核对校验值。
+Release 包含 SHA-256 文件。PowerShell 可通过 `Get-FileHash .\win-island-0.1.2-x64.zip -Algorithm SHA256` 核对下载值。Windows 发行包未签名，首次运行可能出现 SmartScreen 提示；只从本仓库 Releases 获取并先核对校验值。
+
+## Linux 后续支持计划
+
+目前只有 Windows x64 提供可运行程序；Release 中的 Linux 包是源码归档，不是 Linux 构建。Linux 原生支持尚未开始，也没有承诺版本或日期。后续计划分阶段评估和实现：
+
+1. **拆分平台边界**：把窗口创建、层级/输入、Direct2D、媒体和系统信息等 Win32 专属部分与节日/日期等可复用逻辑分开。
+2. **实现 Linux 桌面后端**：确定 Wayland / X11 支持范围，移植窗口定位、合成渲染、悬停/点击交互和设置界面。
+3. **接入 Linux 系统能力**：评估 MPRIS 媒体、通知、剪贴板和硬件信息接口，并明确各桌面环境的权限和差异。
+4. **建立原生验证与发行**：增加 Linux CI 和合成/桌面测试，再决定 AppImage、Flatpak 或发行版包等形式；不把 Wine 兼容层当作原生支持。
+
+完成这些阶段前不会把源码归档称为 Linux 版本。macOS 目前同样只有源码归档，尚无原生支持时间表。
 
 ## 可选：RustyFiles 插件清单
 
-Win Island 可以将本地卡片作为清单条目合并到 RustyFiles 的 AddOns 页面。它不会修改 RustyFiles 主程序，也不需要 `Open-RustyFiles.cmd`。官方目录缓存随发布包提供；`--prepare-catalog` 使用本地缓存/种子，`--refresh-catalog` 尝试联网刷新。设置页中的“启用本地卡片…”仅在用户确认后才配置账户级 `RUSTYFILES_ADDONS_MANIFEST`；请勿覆盖自己已有的其他清单。具体支持范围、启用和恢复步骤将在 RustyFiles 宿主版本实测后补充。此功能并非已经完成商店审核或宿主验收。
+Win Island 带有一个可选的**本地清单**集成：用户明确确认后，它可以在 RustyFiles AddOns 页面追加本地条目；这不是官方插件市场上架，也不会自动安装程序。它不修改 RustyFiles 主程序，不需要 `Open-RustyFiles.cmd`；账户级 `RUSTYFILES_ADDONS_MANIFEST` 只会在用户确认后设置。启用后会将内置官方清单作为离线种子，并从 `raw.githubusercontent.com/gelenmedya/rustyfiles/main/addons.json` 刷新；成功后约每 6 小时刷新一次，失败时保留缓存并稍后重试。
+
+### 官方插件市场的上架流程
+
+RustyFiles 当前通过主仓库 [`addons.json`](https://github.com/gelenmedya/rustyfiles/blob/main/addons.json) 管理插件列表，而不是在 Win Island 仓库自行登记。官方要求和提交流程以 [Making a rustyfiles add-on](https://github.com/gelenmedya/rustyfiles/blob/main/docs/addons.md) 与 [Contributing](https://github.com/gelenmedya/rustyfiles/blob/main/CONTRIBUTING.md) 为准，大致需要：
+
+1. 保持独立公开源码仓库和许可证；插件 ZIP 必须由该仓库的 GitHub Actions 从 `vX.Y.Z` 标签构建并由 Actions bot 附加到 Release，不接受手工上传的替代包。
+2. 提供 ZIP：可执行文件位于压缩包根目录，名称为插件 ID（Win Island 当前 ID / EXE 为 `win-island` / `win-island.exe`）；列表记录精确版本、下载 URL、SHA-256 和字节数。现有 Release 只有 x64 包，暂时只能登记 x64。
+3. 向 RustyFiles 主仓库的 `addons.json` 提交 PR，新增 `by: community`、作者、源码、许可证、英文简介/说明/用法、HTTPS 图标和截图等字段；社区新条目按指南标为 experimental。若插件会改动其安装目录/设置之外的内容，还需声明并验证 `--uninstall` 清理参数。
+4. 按插件指南实现并实时跟随 `RUSTYFILES_LOOK` 指向的 `look.json`（主题、强调色、字体、字号、语言、材质等），而不是只接受启动时的一次性主题参数。Win Island 默认开启该跟随；将 `Themes.FollowRustyFilesLook` 设为 `false` 可保留本地外观。`glass` 在没有 HyperGlass 原生后端时使用 Acrylic 视觉回退。
+5. 在隔离副本中验证 Add-ons 页面中的 Install、Open、Remove 和升级流程。指南给出的预检包括 `cargo test -p rf-app --lib addons_page`，以及用 `RUSTYFILES_ADDONS_MANIFEST` 指向测试清单、同时设置独立的 `RUSTYFILES_CONFIG_DIR` 和 `RUSTYFILES_MULTI_INSTANCE=1`。PR 还应说明 CI、网络行为、外部改动/卸载、测试过和未测试的 Windows 版本，并附界面截图；新条目的标题可按指南写成 `Win Island joins the add-on list`。维护者会审阅标签源码和 CI 构建包、核对 SHA-256，并进行 VirusTotal 扫描。
+
+### Win Island 当前状态
+
+已具备公开源码、MIT 许可、标签 Release、CI 构建的 x64 ZIP、SVG/PNG/ICO 图标和合成截图，并已实现 `RUSTYFILES_LOOK` 的启动读取与运行时修改跟随；`glass` 在当前 C++ 后端使用 Acrylic 回退。仍未在隔离 RustyFiles 副本中完成实际 Install / Open / Remove / 升级验收，当前官方 `addons.json` 也还没有 `win-island` 条目，因此尚未提交上游 PR，不能称为已上架或通过审核。待宿主隔离验收后，使用 [`assets/rustyfiles-addon-entry.v0.1.2.json`](assets/rustyfiles-addon-entry.v0.1.2.json) 准备正式条目；不会通过改用户账户环境变量来代替市场提交。
+
 
 ## 构建与测试
 

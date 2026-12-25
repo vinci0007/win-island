@@ -21,14 +21,10 @@ std::wstring ExePath() {
     return n && n < ARRAYSIZE(file) ? std::wstring(file,n) : L"";
 }
 bool IsInstalled() {
-    const std::wstring exe = ExePath();
-    const auto parent = g_portStoragePath.substr(0, g_portStoragePath.find_last_of(L"\\/"));
-    if (!EqualsNoCase(parent + L"\\data", g_portStoragePath) ||
-        !EqualsNoCase(parent.substr(parent.find_last_of(L"\\/")+1), id) ||
-        !EqualsNoCase(exe, parent + L"\\" WIN_ISLAND_VERSION L"\\win-island.exe")) return false;
-    SharedJson::Json info;
-    return PortReadJson(parent + L"\\installed.json", &info) && info.Str("version") == WIN_ISLAND_VERSION_UTF8 &&
-           info.Str("exe") == "win-island.exe";
+    const std::wstring exe=ExePath();
+    // This opt-in local card belongs to the exact portable executable/profile;
+    // no RustyFiles files, install marker or other copy are modified.
+    return !exe.empty() && EqualsNoCase(exe,g_portStoragePath+L"\\win-island.exe");
 }
 
 bool Read(const std::wstring& path, std::string& content) {
