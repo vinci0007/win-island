@@ -15,6 +15,10 @@ constexpr UINT kUiSyncDone=WM_APP+321;
 enum class UiRole { Note, Label, Input, Combo, Color, Switch, Action, List };
 constexpr int kUiWeatherModule=370,kUiTransferModule=371,kUiClipboardModule=372;
 constexpr int kUiHolidayTab=338,kUiCatalogEnable=360,kUiCatalogDisable=361,kUiCatalogStatus=362;
+constexpr int kUiPillZMode=380,kUiOverlapHideMode=381,kUiPillTopOpacity=382;
+constexpr UiTabOption kUiPillZModes[]={{L"自动：有重叠时让前台软件优先，鼠标悬停时置顶",L"auto"},{L"置顶：始终显示在其他窗口上方",L"topmost"},{L"重叠时自动隐藏",L"hide-overlap"}};
+constexpr UiTabOption kUiOverlapHideModes[]={{L"全部收起",L"all"},{L"只隐藏主胶囊信息",L"main-info"},{L"只隐藏媒体信息",L"media-info"}};
+constexpr UiTabOption kUiPillOpacities[]={{L"100%",L"100"},{L"90%",L"90"},{L"85%",L"85"},{L"80%",L"80"},{L"70%",L"70"},{L"60%",L"60"},{L"50%",L"50"},{L"35%",L"35"}};
 constexpr UiTabOption kUiContents[]={{L"节日倒计时",L"holiday"},{L"时间行",L"time"},{L"天气",L"weather"},{L"硬件",L"hardware"},{L"总网速",L"network"},{L"传输任务（不是总网速）",L"transfer"}};
 constexpr UiTabOption kUiTimeFields[]={{L"不显示",L"none"},{L"时间",L"time"},{L"公历日期",L"date"},{L"星期",L"weekday"},{L"农历 · 干支年-月-日",L"lunar"},{L"公历节日",L"holiday"},{L"农历节日",L"lunar-holiday"},{L"法定节日",L"legal-holiday"}};
 struct UiItem {
@@ -33,12 +37,13 @@ struct SettingsUiState{
     bool orderDirty=false, modeDirty=false, holdDirty=false;
     WNDPROC appListPreviousProc=nullptr;
     Settings model;std::vector<UiItem> items;std::vector<UiAppEntry> apps;std::vector<UiMediaEntry> mediaSources;
-    std::array<UiCategory,10> categories{{
+    std::array<UiCategory,11> categories{{
         {L"基本与外观",L"界面语言、天气城市与胶囊形状"},{L"主胶囊栏位与排版",L"显示几栏、每栏内容、字体与统一格式"},
         {L"时间行与显示格式",L"逐行选择信息，独立时间 / 日期 / 星期格式"},{L"硬件、网速与天气",L"CPU / RAM、GPU / SYS、活动盘与云端图标"},
         {L"节日与重要日期",L"倒计时、地区节日、自定义日期与联网同步"},{L"媒体与音乐可视化",L"主信息保留、媒体来源、真实频谱样式"},
         {L"歌词排版与颜色",L"上句 / 当前 / 下句颜色，长句滚动或胶囊加宽"},{L"通知与软件来源",L"发现后默认允许，按精确名称屏蔽"},
-        {L"展开行为与卡片顺序",L"离岛倒计时，卡片排序"},{L"媒体来源顺序",L"刷新已发现来源与保存选择顺序"}}};
+        {L"展开行为与卡片顺序",L"离岛倒计时，卡片排序"},{L"媒体来源顺序",L"刷新已发现来源与保存选择顺序"},
+        {L"窗口层级与重叠",L"自动让出层级、置顶透明度或重叠时隐藏"}}};
 };
 SettingsUiState g_settingsUi;
 #include "dynamic-island-settings-strings.inc"
@@ -333,6 +338,17 @@ void UiBuildCategory(HWND root,int index){auto& category=g_settingsUi.categories
         SendMessageW(list,LB_SETCURSEL,0,0);UiControl(root,kUiTabUp,L"BUTTON",L"上移",WS_TABSTOP,34,y,140,32);UiControl(root,kUiTabDown,L"BUTTON",L"下移",WS_TABSTOP,186,y,140,32);y+=40;}
     else if(index==9){UiLabel(root,L"这里只刷新已发现 / 已保存的 SMTC 来源，不启动播放器。关闭的来源仍保留排序。",y);UiControl(root,kUiMediaSourceList,L"LISTBOX",L"",LBS_HASSTRINGS|LBS_NOTIFY|WS_VSCROLL|WS_TABSTOP,34,y,610,190);y+=200;
         UiControl(root,kUiMediaSourceRefresh,L"BUTTON",L"刷新来源",WS_TABSTOP,34,y,160,32);UiControl(root,kUiMediaSourceUp,L"BUTTON",L"上移",WS_TABSTOP,206,y,140,32);UiControl(root,kUiMediaSourceDown,L"BUTTON",L"下移",WS_TABSTOP,358,y,140,32);y+=40;UiRefreshMediaSources(root);}
+    else if(index==10){
+        auto zMode=UiSettingString(L"Behavior.PillZOrderMode",L"");
+        if(zMode.empty())zMode=UiBool(L"Behavior.AlwaysOnTop",false)?L"topmost":L"auto";
+        const auto hideMode=UiSettingString(L"Behavior.OverlapHideMode",L"all");
+        const auto opacity=std::to_wstring(ClampInt(PortGetIntSetting(L"Behavior.PillTopOpacity",85),35,100));
+        UiCombo(root,kUiPillZMode,L"窗口层级模式",kUiPillZModes,std::size(kUiPillZModes),zMode,y);
+        UiCombo(root,kUiOverlapHideMode,L"重叠时隐藏范围",kUiOverlapHideModes,std::size(kUiOverlapHideModes),hideMode,y);
+        UiCombo(root,kUiPillTopOpacity,L"置顶时主胶囊透明度",kUiPillOpacities,std::size(kUiPillOpacities),opacity,y);
+        UiLabel(root,L"自动模式：重叠时将主胶囊放到其他软件下方；鼠标悬停时临时置顶。检测仅作用于主胶囊范围，不改变其他窗口设置。",y,64);
+        UiLabel(root,L"“只隐藏主胶囊信息”保留外形；“只隐藏媒体信息”用普通主信息替代媒体内容。全部收起会隐藏主胶囊和并排卡片。",y,64);
+    }
     category.height=y+8;g_settingsUi.building=-1;g_settingsUi.updating=false;
 }
 #include "dynamic-island-settings-pages.inc"
@@ -369,6 +385,14 @@ bool SaveSettingsUi(HWND root){
     if(g_settingsUi.holdDirty && !ReplaceOrAddJsonValue(json,"Behavior.ExpandHoldSeconds",std::to_string(UiNumber(root,kUiHold,5,1,30))))return false;
     if(g_settingsUi.orderDirty && !string(L"Modules.ExpandedTabOrder",UiTabOrder(root)))return false;
     if(cat[9].dirty){std::vector<std::wstring> order;for(int i=0;i<UiSend(root,kUiMediaSourceList,LB_GETCOUNT);++i){const auto data=UiSend(root,kUiMediaSourceList,LB_GETITEMDATA,i);if(data>=0&&data<static_cast<LRESULT>(g_settingsUi.mediaSources.size()))order.push_back(g_settingsUi.mediaSources[data].aumid);}if(!ReplaceOrAddJsonValue(json,"Modules.MainPillMediaSourceOrder",UiJsonStringArray(order)))return false;}
+    if(cat[10].dirty){
+        const auto selected=UiComboValue(root,kUiPillZMode,L"auto");
+        const int topOpacity=ClampInt(static_cast<int>(std::wcstol(UiComboValue(root,kUiPillTopOpacity,L"85").c_str(),nullptr,10)),35,100);
+        if(!string(L"Behavior.PillZOrderMode",selected)||
+           !string(L"Behavior.OverlapHideMode",UiComboValue(root,kUiOverlapHideMode,L"all"))||
+           !number(L"Behavior.PillTopOpacity",topOpacity)||
+           !boolean(L"Behavior.AlwaysOnTop",selected==L"topmost"))return false;
+    }
     if(!SharedJson::ParseJson(json,&current)||!PortWriteAtomic(g_portSettingsPath,json))return false;
     if(cat[6].dirty){Wh_SetIntValue(L"CollapsedLyrics",UiChecked(root,kUiCollapsedLyrics)?1:0);Wh_SetIntValue(L"MediaTabLyricsOverride",-1);}
     if(g_settingsUi.modeDirty)Wh_SetIntValue(L"ExpandOnHoverOverride",-1);
@@ -456,7 +480,7 @@ LRESULT CALLBACK SettingsUiProc(HWND root,UINT msg,WPARAM wp,LPARAM lp){
         }return 0;}
     case kUiSyncDone:{if(g_settingsUi.syncThread){CloseHandle(g_settingsUi.syncThread);g_settingsUi.syncThread=nullptr;}EnableWindow(UiItemWindow(root,kUiHolidaySync),TRUE);UiSet(root,kUiHolidayStatus,wp?UiTr(L"已更新可获取的年度数据；尚未公布的年份保留本地计算。"):UiTr(L"网络同步失败或数据尚未发布；本地数据未覆盖。"));return 0;}
     case WM_COMMAND:{const int id=LOWORD(wp),code=HIWORD(wp);
-        if(id>=kUiSectionBase&&id<kUiSectionBase+10){UiVisit(root,id-kUiSectionBase);return 0;}
+        if(id>=kUiSectionBase&&id<kUiSectionBase+11){UiVisit(root,id-kUiSectionBase);return 0;}
         if(g_settingsUi.updating)return 0;
         if(id==kUiSave){if(!SaveSettingsUi(root))UiStatus(root,L"保存未完成：请检查输入或设置文件权限。原配置未替换。");return 0;}if(id==kUiCancel){DestroyWindow(root);return 0;}
         if(id==kUiAdvanced){const auto args=L"\""+g_portSettingsPath+L"\"";ShellExecuteW(root,L"open",L"notepad.exe",args.c_str(),nullptr,SW_SHOWNORMAL);return 0;}

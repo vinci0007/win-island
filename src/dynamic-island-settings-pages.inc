@@ -7,8 +7,8 @@ void UiLayout(HWND root) {
     auto& s=g_settingsUi;if(!s.viewport)return;
     RECT client{};GetClientRect(root,&client);
     const int width=std::max(800L,client.right),height=std::max(440L,client.bottom);
-    const int navStep=std::clamp((height-74)/10,34,41);
-    for(int i=0;i<10;++i) MoveWindow(s.categories[i].header,12,58+i*navStep,kUiRail-18,navStep-3,TRUE);
+    const int navStep=std::clamp((height-74)/11,34,41);
+    for(int i=0;i<11;++i) MoveWindow(s.categories[i].header,12,58+i*navStep,kUiRail-18,navStep-3,TRUE);
     MoveWindow(s.viewport,kUiRail+14,82,width-kUiRail-26,height-162,TRUE);
     RECT view{};GetClientRect(s.viewport,&view);
     int total=s.categories[s.page].height;
@@ -49,7 +49,7 @@ void UiLayout(HWND root) {
 void UiVisit(HWND root,int index) {
     auto& s=g_settingsUi;
     s.categories[s.page].scroll=s.scrollY;s.page=index;s.scrollY=s.categories[index].scroll;
-    for(int n=0;n<10;++n){auto& cat=s.categories[n];cat.open=n==index;InvalidateRect(cat.header,nullptr,FALSE);}
+    for(int n=0;n<11;++n){auto& cat=s.categories[n];cat.open=n==index;InvalidateRect(cat.header,nullptr,FALSE);}
     UiBuildCategory(root,index);UiLayout(root);InvalidateRect(root,nullptr,FALSE);
 }
 void UiRelabel(HWND root,bool english) {

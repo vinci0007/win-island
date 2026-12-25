@@ -8206,6 +8206,24 @@ inline int ThemeIndexFromId(std::wstring_view id) {
     return -1;
 }
 
+enum class PillZOrderMode { Automatic, AlwaysOnTop, HideOnOverlap };
+enum class OverlapHideMode { WholeCapsule, MainPillInfo, MediaInfo };
+PillZOrderMode ResolvePillZOrderMode(std::wstring_view value,bool legacyAlwaysOnTop) {
+    if(EqualsNoCase(value,L"topmost"))return PillZOrderMode::AlwaysOnTop;
+    if(EqualsNoCase(value,L"hide-overlap"))return PillZOrderMode::HideOnOverlap;
+    if(value.empty()&&legacyAlwaysOnTop)return PillZOrderMode::AlwaysOnTop;
+    return PillZOrderMode::Automatic;
+}
+constexpr bool PillShouldBeTopmost(PillZOrderMode mode,bool hovered) {
+    return mode==PillZOrderMode::AlwaysOnTop || (mode==PillZOrderMode::Automatic && hovered);
+}
+constexpr bool PillShouldHideForOverlap(PillZOrderMode mode,bool overlap) {
+    return mode==PillZOrderMode::HideOnOverlap && overlap;
+}
+constexpr bool PillShouldHideEntireCapsule(PillZOrderMode mode,OverlapHideMode scope,bool overlap) {
+    return PillShouldHideForOverlap(mode,overlap) && scope==OverlapHideMode::WholeCapsule;
+}
+
 // Real Windows blur / acrylic painted behind the island (#59).
 enum class BackdropMaterial {
     None,
@@ -8363,7 +8381,11 @@ struct Settings {
     bool autoHideFullscreen = true;
     bool borderMergedMode = false;
     bool unhideOnHover = true;
-    bool alwaysOnTop = true;
+    bool alwaysOnTop = false; // derived from pillZOrderMode; legacy compatibility
+    PillZOrderMode pillZOrderMode = PillZOrderMode::Automatic;
+    OverlapHideMode overlapHideMode = OverlapHideMode::WholeCapsule;
+    int pillTopOpacity = 85;
+    bool suppressMainInfoOnOverlap = false; // render-thread-only transient state
     bool expandOnHover = true;
     int expandHoldSeconds = 5;
     bool autoDpiScale = true;
@@ -8719,6 +8741,7 @@ struct Activity {
     IslandKind kind = IslandKind::Idle;
     float width = 120.0f;
     float height = 36.0f;
+    bool hideContent = false;
 };
 
 struct WeatherSnapshot {
@@ -9449,6 +9472,7 @@ bool g_hotkeyRegistered = false;
 std::atomic<bool> g_autoHiddenParked = false;          // true while OS-hidden due to idle/fullscreen auto-hide
 std::atomic<bool> g_fullscreenOverrideVisible = false; // user forced the island visible via hotkey while fullscreen
 std::atomic<bool> g_isFullscreen = false;              // cached fullscreen state, shared with the hotkey handler
+HWND g_currentPillOverlapWindow = nullptr;             // render thread only
 std::atomic<double> g_hotkeyUnhideUntil = 0.0;         // grace deadline to keep island visible after hotkey / settings unhide
 FILETIME g_prevIdleTime = {};
 FILETIME g_prevKernelTime = {};
@@ -12081,7 +12105,13 @@ void LoadSettings() {
     const std::wstring holdSec = GetStringSettingCopy(L"Behavior.ExpandHoldSeconds");
     next.expandHoldSeconds = holdSec.empty() ? 5 : ClampInt(_wtoi(holdSec.c_str()), 0, 30);
     next.unhideOnHover = Wh_GetIntSetting(L"Behavior.UnhideOnHover") != 0;
-    next.alwaysOnTop = Wh_GetIntSetting(L"Behavior.AlwaysOnTop") != 0;
+    const std::wstring zOrderMode = GetStringSettingCopy(L"Behavior.PillZOrderMode");
+    next.pillZOrderMode=ResolvePillZOrderMode(zOrderMode,Wh_GetIntSetting(L"Behavior.AlwaysOnTop")!=0);
+    next.alwaysOnTop=next.pillZOrderMode==PillZOrderMode::AlwaysOnTop;
+    next.pillTopOpacity=ClampInt(PortGetIntSetting(L"Behavior.PillTopOpacity",85),35,100);
+    const std::wstring hideMode=GetStringSettingCopy(L"Behavior.OverlapHideMode");
+    next.overlapHideMode=EqualsNoCase(hideMode,L"main-info")?OverlapHideMode::MainPillInfo:
+        EqualsNoCase(hideMode,L"media-info")?OverlapHideMode::MediaInfo:OverlapHideMode::WholeCapsule;
     const int localExpandOnHover = Wh_GetIntValue(L"ExpandOnHoverOverride", -1);
     next.expandOnHover = localExpandOnHover >= 0 ? (localExpandOnHover != 0) : (Wh_GetIntSetting(L"Behavior.ExpandOnHover") != 0);
     // Right-click toggle; stored with Wh_SetIntValue so it survives restarts.
@@ -12755,7 +12785,7 @@ void Sync(HWND island, POINT origin, const D2D1_RECT_F* rects, const float* radi
         geom[i] = {x, y, w, h, radius, notch ? radius : 0, true};
     }
 
-    const bool wantTopMost = CurrentSettings()->alwaysOnTop;
+    const bool wantTopMost = (GetWindowLongW(island,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0;
     bool unchanged = g_lastSync.island == island && g_lastSync.origin.x == origin.x &&
                      g_lastSync.origin.y == origin.y && g_lastSync.count == count &&
                      g_lastSync.material == static_cast<int>(material) &&
@@ -13057,14 +13087,24 @@ StageLayout ComputeStageLayout(const Settings& settings, float pillW, float pill
 // z-order / owner / backdrop-region upkeep only. Position and size are NOT touched
 // here: UpdateLayeredWindow sets them together with the new pixels, so the window
 // never moves or resizes in a separate step from its content.
-void ApplyOverlayZOrder(HWND hwnd, int width, int height) {
-    HWND zOrder = CurrentSettings()->alwaysOnTop ? HWND_TOPMOST : HWND_NOTOPMOST;
+void ApplyOverlayZOrder(HWND hwnd, int width, int height, bool hover, HWND overlap) {
+    const auto settings=CurrentSettings();
+    HWND zOrder=nullptr;
+    bool noZOrder=false;
+    if(PillShouldBeTopmost(settings->pillZOrderMode,hover)) zOrder=HWND_TOPMOST;
+    else if(overlap) {
+        const bool targetTopmost=(GetWindowLongW(overlap,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0;
+        const bool islandTopmost=(GetWindowLongW(hwnd,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0;
+        zOrder=targetTopmost&&!islandTopmost?HWND_NOTOPMOST:overlap;
+    }
+    else if(GetWindowLongW(hwnd,GWL_EXSTYLE)&WS_EX_TOPMOST) zOrder=HWND_NOTOPMOST;
+    else noZOrder=true;
 
     // Yield to the screen-clip overlay.
     const bool yieldToClipUi = Backdrop::ClipUiActiveCached();
     SetWindowPos(hwnd, yieldToClipUi ? nullptr : zOrder, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER |
-                     (yieldToClipUi ? SWP_NOZORDER : SWP_SHOWWINDOW));
+                     (yieldToClipUi || noZOrder ? SWP_NOZORDER : SWP_SHOWWINDOW));
     if (!yieldToClipUi) {
         DwmBackdrop::EnsureBehind(hwnd);
     }
@@ -13102,6 +13142,72 @@ bool IsShellOwnedWindow(HWND hwnd) {
     return false;
 }
 
+void EnsureTopmost(HWND hwnd, const RECT* pillScreenRect = nullptr);
+
+HWND FindPillOverlapWindow(HWND island, const RECT& pill) {
+    const long width=pill.right-pill.left, height=pill.bottom-pill.top;
+    if (width<2 || height<2) return nullptr;
+    const long minimum=std::max(256L,width*height/8);
+    DWORD selfPid=GetCurrentProcessId();
+    auto candidate=[&](HWND hwnd) {
+        if (!hwnd || hwnd==island || !IsWindowVisible(hwnd) || IsIconic(hwnd) || IsShellOwnedWindow(hwnd)) return false;
+        DWORD pid=0;GetWindowThreadProcessId(hwnd,&pid);
+        if (!pid || pid==selfPid) return false;
+        RECT other{},intersection{};
+        if (!GetWindowRect(hwnd,&other) || !IntersectRect(&intersection,&pill,&other)) return false;
+        return static_cast<long long>(intersection.right-intersection.left)*
+               static_cast<long long>(intersection.bottom-intersection.top)>=minimum;
+    };
+    // Prefer a window already above the island; then check below it too so a
+    // newly created island can yield to an app that was open first.
+    size_t walked=0;
+    for(HWND h=GetWindow(island,GW_HWNDPREV);h&&walked++<512;h=GetWindow(h,GW_HWNDPREV))
+        if(candidate(h)) return h;
+    walked=0;
+    for(HWND h=GetWindow(island,GW_HWNDNEXT);h&&walked++<512;h=GetWindow(h,GW_HWNDNEXT))
+        if(candidate(h)) return h;
+    return nullptr;
+}
+
+bool IsAboveInZOrder(HWND candidate, HWND island) {
+    size_t walked=0;
+    for(HWND h=GetWindow(island,GW_HWNDPREV);h&&walked++<512;h=GetWindow(h,GW_HWNDPREV))
+        if(h==candidate) return true;
+    return false;
+}
+
+void ApplyPillZOrder(HWND hwnd, HWND overlap, PillZOrderMode mode, bool hover) {
+    if (!IsWindow(hwnd) || !IsWindowVisible(hwnd)) return;
+    if (mode==PillZOrderMode::AlwaysOnTop) {
+        if ((GetWindowLongW(hwnd,GWL_EXSTYLE)&WS_EX_TOPMOST)==0)
+            SetWindowPos(hwnd,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOOWNERZORDER);
+        return;
+    }
+    if (mode==PillZOrderMode::Automatic && hover) {
+        if ((GetWindowLongW(hwnd,GWL_EXSTYLE)&WS_EX_TOPMOST)==0)
+            SetWindowPos(hwnd,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOOWNERZORDER);
+        DwmBackdrop::EnsureBehind(hwnd);
+        return;
+    }
+    if (overlap) {
+        const bool targetTopmost=(GetWindowLongW(overlap,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0;
+        const bool islandTopmost=(GetWindowLongW(hwnd,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0;
+        if (targetTopmost) {
+            if (islandTopmost && !IsAboveInZOrder(overlap,hwnd))
+                SetWindowPos(hwnd,overlap,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOOWNERZORDER);
+        } else if (!IsAboveInZOrder(overlap,hwnd)) {
+            // Put the island immediately behind the actual overlapping app.
+            // This also leaves it below a topmost app without stealing focus.
+            SetWindowPos(hwnd,overlap,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOOWNERZORDER);
+        } else if (islandTopmost) {
+            SetWindowPos(hwnd,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOOWNERZORDER);
+        }
+        return;
+    }
+    if (GetWindowLongW(hwnd,GWL_EXSTYLE)&WS_EX_TOPMOST)
+        SetWindowPos(hwnd,HWND_NOTOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOOWNERZORDER);
+}
+
 // Re-asserts the island's place in the topmost band when another always-on-top
 // window has been raised over it (PowerToys' bar, taskbar mods, other
 // overlays). PositionOverlayWindow only runs on a resize or an explicit layout
@@ -13111,7 +13217,7 @@ bool IsShellOwnedWindow(HWND hwnd) {
 // count, and we only act when we are still in the topmost band ourselves. That
 // keeps this from turning into a z-order tug-of-war or from stealing focus
 // surfaces away from Windows.
-void EnsureTopmost(HWND hwnd, const RECT* pillScreenRect = nullptr) {
+void EnsureTopmost(HWND hwnd, const RECT* pillScreenRect) {
     if (!CurrentSettings()->alwaysOnTop || !IsWindow(hwnd) || !IsWindowVisible(hwnd)) {
         return;
     }
@@ -23894,7 +24000,7 @@ class Renderer {
             if (now - lastUpkeepAt_ > 0.25) {
                 upkeepPending_ = false;
                 lastUpkeepAt_ = now;
-                ApplyOverlayZOrder(hwnd_, pixelWidth, pixelHeight);
+                ApplyOverlayZOrder(hwnd_, pixelWidth, pixelHeight, hover, g_currentPillOverlapWindow);
             } else {
                 g_layoutDirty = true;  // retry once the throttle expires
             }
@@ -25297,7 +25403,7 @@ class Renderer {
             }
         }
 
-        if (drawContent) switch (activity.kind) {
+        if (drawContent && !activity.hideContent) switch (activity.kind) {
             case IslandKind::Media:
                 DrawMedia(state, unscaledRect, settings, now);
                 break;
@@ -28818,7 +28924,7 @@ class Renderer {
     void DrawIdleMainInfo(const SharedState& state, const Settings& settings,
                           const IdleStripMetrics& metrics, D2D1_RECT_F rect,
                           double now, IDWriteTextFormat* fmt, float scale) {
-        if (!fmt) return;
+        if (!fmt || settings.suppressMainInfoOnOverlap) return;
         IDWriteTextFormat* timeFmt = PillColumnFormat(settings, PillTextColumn::Time);
         IDWriteTextFormat* weatherFmt = PillColumnFormat(settings, PillTextColumn::Weather);
         IDWriteTextFormat* hardwareFmt = PillColumnFormat(settings, PillTextColumn::Hardware);
@@ -38619,6 +38725,20 @@ DWORD WINAPI RenderThreadProc(void*) {
             hover = true;
         }
 
+        static HWND overlapWindow=nullptr;
+        static double nextOverlapScan=0.0;
+        if (frameSettings->pillZOrderMode!=PillZOrderMode::AlwaysOnTop && now>=nextOverlapScan) {
+            overlapWindow=(!g_isFullscreen.load(std::memory_order_relaxed) && widthSpring.value>1.0f)
+                ? FindPillOverlapWindow(hwnd,pillRect) : nullptr;
+            g_currentPillOverlapWindow=overlapWindow;
+            nextOverlapScan=now+0.20;
+        }
+        // A capsule covered by another window is not actually under the pointer;
+        // do not steal topmost/expand behavior from that foreground application.
+        if (overlapWindow && IsAboveInZOrder(overlapWindow,hwnd)) hover=false;
+        ApplyPillZOrder(hwnd,overlapWindow,frameSettings->pillZOrderMode,hover);
+        const bool hideForOverlap=PillShouldHideForOverlap(frameSettings->pillZOrderMode,overlapWindow!=nullptr);
+
         // Only leaving the island arms this deadline. Outside movement, wheel
         // events and clicks neither reset nor extend it. Returning cancels it.
         const bool timedHold = frameSettings->expandHoldSeconds > 0;
@@ -38628,6 +38748,8 @@ DWORD WINAPI RenderThreadProc(void*) {
         bool needsRender = false;
         const bool clickHoldActive = timedHold && g_clickExpanded.load(std::memory_order_relaxed);
 
+        static bool prevOverlapSuppressed=false;
+        if (hideForOverlap!=prevOverlapSuppressed) { needsRender=true; prevOverlapSuppressed=hideForOverlap; }
         if (!hover && g_hoveredMediaButton.load() != -1) {
             g_hoveredMediaButton = -1;
             needsRender = true;
@@ -38870,13 +38992,24 @@ DWORD WINAPI RenderThreadProc(void*) {
             secondary.reset();
         }
 
+        if (hideForOverlap && frameSettings->overlapHideMode==OverlapHideMode::MediaInfo) {
+            if (primary.kind==IslandKind::Media) primary=ActivityForKind(IslandKind::Idle,*frameSettings,snapshot);
+            if (secondary && secondary->kind==IslandKind::Media) secondary.reset();
+        }
+        if (hideForOverlap && frameSettings->overlapHideMode==OverlapHideMode::MainPillInfo) {
+            if (primary.kind!=IslandKind::Media) primary.hideContent=true;
+            if (secondary && secondary->kind!=IslandKind::Media) secondary->hideContent=true;
+        }
+
         const bool fullscreenSuppressed =
             isFullscreen && !g_fullscreenOverrideVisible.load(std::memory_order_relaxed);
         // in hidden apps, don't let alerts or the mic/cam dots bring it back
         const bool appListSuppressed =
             fullscreenSuppressed && g_foregroundAppHidden.load(std::memory_order_relaxed);
-        if ((fullscreenSuppressed || (isHidden && !isHoverExpanded)) && (!privacyActive || appListSuppressed) &&
-            !pinned && (!isTransientAlert || appListSuppressed || (fullscreenSuppressed && recentTrackChange))) {
+        const bool overlapHideWhole=PillShouldHideEntireCapsule(frameSettings->pillZOrderMode,frameSettings->overlapHideMode,overlapWindow!=nullptr);
+        if (overlapHideWhole ||
+            ((fullscreenSuppressed || (isHidden && !isHoverExpanded)) && (!privacyActive || appListSuppressed) &&
+             !pinned && (!isTransientAlert || appListSuppressed || (fullscreenSuppressed && recentTrackChange)))) {
             primary.width = 0.0f;
             primary.height = 0.0f;
             secondary.reset();
@@ -39361,12 +39494,17 @@ DWORD WINAPI RenderThreadProc(void*) {
             // When Ctrl+hover click-through is active, reduce pill opacity so the
             // island becomes visually see-through to match the pass-through behavior.
             Settings renderSettings = *frameSettings;
+            renderSettings.suppressMainInfoOnOverlap=hideForOverlap &&
+                frameSettings->overlapHideMode==OverlapHideMode::MainPillInfo;
+            if(frameSettings->pillZOrderMode==PillZOrderMode::AlwaysOnTop)
+                renderSettings.pillOpacity=frameSettings->pillTopOpacity/100.0f;
             if (ctrlHoverCT) {
                 // The presentation fade affects the whole window exactly once.
                 // The separate DWM window still blurs and can intercept clicks.
                 // Sync hides it for this frame; the saved material is restored on release.
                 renderSettings.backdropMaterial = BackdropMaterial::None;
-            } else if (renderSettings.themePreset == ThemePreset::Graphite && g_pillOpacityOverride.load() < 0) {
+            } else if (renderSettings.themePreset == ThemePreset::Graphite && g_pillOpacityOverride.load() < 0 &&
+                       frameSettings->pillZOrderMode!=PillZOrderMode::AlwaysOnTop) {
                 const bool isExpanded = isHoverExpanded || pinned || isTransientAlert || (widthSpring.value > 260.0f);
                 renderSettings.pillOpacity = isExpanded ? 0.98f : 0.88f;
             }

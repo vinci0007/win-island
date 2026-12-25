@@ -1,12 +1,12 @@
 # Win Island
 
-**Windows 灵动岛独立版** · Windows x64 · `0.1.0` · MIT
+**Windows 灵动岛独立版** · Windows x64 · `0.1.1` · MIT
 
 Win Island 是对 [Dynamic Island for Windows](https://github.com/devcode90/Dynamic-Island-for-Windows) 的独立二次开发。上游由 **Himanshu（devcode90）** 创作，原始 MIT 许可证、版权声明及项目文件保存在 [`LICENSE`](LICENSE)、[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) 和 [`upstream/`](upstream/) 中。Win Island 不是原作者发布的版本，也不代表其背书。
 
 [English](README.en.md) · [发布与下载](https://github.com/vinci0007/win-island/releases) · [问题反馈](https://github.com/vinci0007/win-island/issues)
 
-> 当前为首个独立版本的开发阶段。构建工作流已加入，正式发布包须以 GitHub Actions 成功完成构建、回归和 ZIP 自检为准。不要把本地编译或模拟测试当成 CI、真实桌面交互或 RustyFiles 宿主验收。
+> Windows x64 是目前唯一提供可运行二进制的目标平台。Linux / macOS Release 会附带源码归档，**不是**可执行版本；两个平台的原生移植尚未完成。自动回归与隔离 UI 测试也不等同于真实桌面交互或 RustyFiles 宿主验收。
 
 ## 功能
 
@@ -16,16 +16,19 @@ Win Island 从独立 Windows 桌面程序运行，不需要 Windhawk 注入、Ru
 - 时间、日期、农历与中国节日信息，包括独立展开节日卡片及自定义日期。
 - 系统概览、天气、传输和剪贴板等模块（受 Windows 能力、权限和设置影响）。
 - 中英文界面及可配置的外观和布局。
+- 窗口层级可选自动、始终置顶或窗口重叠时隐藏；置顶模式可选透明度，隐藏模式可选隐藏整岛、主胶囊信息或媒体信息。
 - 可选的 RustyFiles 本地插件清单条目；此功能需用户显式配置，不是程序启动条件。
 
 ## 下载与运行
 
-1. 从 [Releases](https://github.com/vinci0007/win-island/releases) 下载 `win-island-版本号-x64.zip`。
+1. 从 [Releases](https://github.com/vinci0007/win-island/releases) 下载 Windows 的 `win-island-版本号-x64.zip`。
 2. 将 ZIP **完整解压到可写目录**，不要从压缩包预览中启动。
 3. 运行 `win-island.exe`。首次启动会在程序目录旁创建 `data/settings.json` 等用户运行数据；请勿将运行数据或个人配置提交到仓库。
 4. 更新前退出程序并备份自己的 `data` 目录。程序没有安装器；删除程序目录前请先另行备份需要保留的数据。
 
-Release 包含 SHA-256 文件。PowerShell 可通过 `Get-FileHash .\win-island-0.1.0-x64.zip -Algorithm SHA256` 核对下载值。Windows 发行包未签名，首次运行可能出现 SmartScreen 提示；只从本仓库 Releases 获取并先核对校验值。
+Linux / macOS Release 附带 `*-linux-source.tar.gz` 和 `*-macos-source.tar.gz` 源码归档。它们不包含可执行程序或兼容层，不能当成 Linux/macOS 版本启动；原生移植状态见 [`docs/PLATFORM-STATUS.md`](docs/PLATFORM-STATUS.md)。
+
+Release 包含 SHA-256 文件。PowerShell 可通过 `Get-FileHash .\win-island-0.1.1-x64.zip -Algorithm SHA256` 核对下载值。Windows 发行包未签名，首次运行可能出现 SmartScreen 提示；只从本仓库 Releases 获取并先核对校验值。
 
 ## 可选：RustyFiles 插件清单
 

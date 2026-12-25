@@ -65,7 +65,7 @@ void UiDrawAction(const DRAWITEMSTRUCT& d) {
     using namespace SettingsPalette;
     static constexpr PCWSTR icons[]={L"\xE713",L"\xE8A9",L"\xE823",L"\xE9D9",L"\xE787",L"\xE8D6",L"\xE8D2",L"\xEA8F",L"\xE8FD",L"\xE8A4"};
     auto& s=g_settingsUi;HDC dc=d.hDC;RECT r=d.rcItem;const int id=d.CtlID;
-    bool nav=id>=kUiSectionBase&&id<kUiSectionBase+10;
+    bool nav=id>=kUiSectionBase&&id<kUiSectionBase+11;
     FillRect(dc,&r,GetParent(d.hwndItem)==s.viewport?s.panel:s.background);
     bool down=(d.itemState&ODS_SELECTED)!=0;
     if(nav){

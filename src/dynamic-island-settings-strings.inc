@@ -192,6 +192,19 @@ PCWSTR UiTr(PCWSTR zh) {
         {L"有未保存的更改", L"Unsaved changes"},
         {L"纵向列表下方保留所选来源的歌词与频谱", L"The selected track stays below the source list."},
         {L"系统混音 · 静音时不显示频谱柱", L"System output · no bars during silence"},
+        {L"窗口层级与重叠",L"Window order and overlap"},
+        {L"自动让出层级、置顶透明度或重叠时隐藏",L"Yield, stay on top, or hide on overlap"},
+        {L"窗口层级模式",L"Window-order mode"},
+        {L"重叠时隐藏范围",L"What to hide on overlap"},
+        {L"置顶时主胶囊透明度",L"Main pill opacity while on top"},
+        {L"自动：有重叠时让前台软件优先，鼠标悬停时置顶",L"Automatic: yield to overlapping apps; rise while hovered"},
+        {L"置顶：始终显示在其他窗口上方",L"Always on top"},
+        {L"重叠时自动隐藏",L"Hide on overlap"},
+        {L"全部收起",L"Hide the whole island"},
+        {L"只隐藏主胶囊信息",L"Hide main-pill information only"},
+        {L"只隐藏媒体信息",L"Hide media information only"},
+        {L"自动模式：重叠时将主胶囊放到其他软件下方；鼠标悬停时临时置顶。检测仅作用于主胶囊范围，不改变其他窗口设置。",L"Automatic mode places the main pill behind overlapping apps and temporarily raises it while hovered. Detection is limited to the pill and never changes other windows."},
+        {L"“只隐藏主胶囊信息”保留外形；“只隐藏媒体信息”用普通主信息替代媒体内容。全部收起会隐藏主胶囊和并排卡片。",L"Hide-main-info keeps the pill outline. Hide-media-info replaces media with the regular pill content. Hide-all also collapses adjacent cards."},
     };
     const std::wstring_view key(zh);
     for (const auto& [name, english] : labels) if (key == name) return english;

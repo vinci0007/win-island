@@ -1,4 +1,4 @@
-name: Windows x64 build and release
+name: Cross-platform source archives and Windows x64 release
 
 on:
   pull_request:
@@ -51,16 +51,61 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  linux-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Package Linux-labeled source archive (not a native build)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < VERSION)"
+          mkdir -p dist
+          git archive --format=tar --prefix="win-island-${version}/" HEAD | gzip -9 > "dist/win-island-${version}-linux-source.tar.gz"
+          (cd dist && sha256sum "win-island-${version}-linux-source.tar.gz" > "win-island-${version}-linux-source.tar.gz.sha256")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: win-island-linux-source
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  macos-source:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Package macOS-labeled source archive (not a native build)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '\r\n' < VERSION)"
+          mkdir -p dist
+          git archive --format=tar --prefix="win-island-${version}/" HEAD | gzip -9 > "dist/win-island-${version}-macos-source.tar.gz"
+          (cd dist && shasum -a 256 "win-island-${version}-macos-source.tar.gz" > "win-island-${version}-macos-source.tar.gz.sha256")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: win-island-macos-source
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: windows
+    needs: [windows, linux-source, macos-source]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: win-island-x64
+          pattern: win-island-*
+          merge-multiple: true
       - name: Publish the exact tested archive and checksum
         env:
           GH_TOKEN: ${{ github.token }}
@@ -68,5 +113,5 @@ jobs:
           sha256sum --check --strict *.sha256
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Win Island $GITHUB_REF_NAME" \
-            --notes 'Windows x64 · 下载 ZIP 后完整解压，运行 win-island.exe。 / Extract the ZIP and run win-island.exe. Unsigned portable build. MIT derivative of devcode90/Dynamic-Island-for-Windows.' \
-            *.zip *.sha256
+            --notes 'v0.1.1：新增自动让出 / 始终置顶 / 重叠隐藏三种层级模式。Windows x64 是唯一可运行二进制；Linux/macOS 附件是源码包，不是原生应用。 / Added automatic, always-on-top, and hide-on-overlap modes. Windows x64 is the only runnable binary; Linux/macOS attachments are source archives, not native apps. Unsigned portable build. MIT derivative of devcode90/Dynamic-Island-for-Windows.' \
+            *.zip *.tar.gz *.sha256

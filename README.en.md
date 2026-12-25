@@ -1,12 +1,12 @@
 # Win Island
 
-**Standalone Windows desktop island** · Windows x64 · `0.1.0` · MIT
+**Standalone Windows desktop island** · Windows x64 · `0.1.1` · MIT
 
 Win Island is an independent derivative of [Dynamic Island for Windows](https://github.com/devcode90/Dynamic-Island-for-Windows), originally created by **Himanshu (devcode90)**. The upstream MIT license, copyright notice, and project snapshot are retained in [`LICENSE`](LICENSE), [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md), and [`upstream/`](upstream/). Win Island is not an upstream release and is not endorsed by the original author.
 
 [简体中文](README.md) · [Releases and downloads](https://github.com/vinci0007/win-island/releases) · [Issues](https://github.com/vinci0007/win-island/issues)
 
-> This is the first independent development version. A release package is considered verified only after the GitHub Actions workflow successfully completes its build, regression tests, and ZIP smoke test. A local compile or simulated test is not evidence of CI success, real-desktop interaction, or acceptance by the RustyFiles host.
+> Windows x64 is currently the only platform with a runnable binary. Linux/macOS Releases include source archives, **not** executables; native ports are not implemented. Automated regressions and isolated UI tests are not the same as real-desktop interaction or RustyFiles host acceptance.
 
 ## Features
 
@@ -16,6 +16,7 @@ Win Island runs as a standalone Windows desktop program. It does not require Win
 - Time, date, Chinese lunar calendar and holiday information, including an expanded holiday card and custom dates.
 - System overview, weather, transfer and clipboard modules, subject to Windows capabilities, permissions, and settings.
 - Chinese and English UI, with configurable appearance and layout.
+- Window ordering can be automatic, always-on-top, or hide-on-overlap. Topmost mode has selectable opacity; hide mode can hide the whole island, main-pill information, or media information.
 - An optional local plugin catalog entry for RustyFiles. It is opt-in and not required to run Win Island.
 
 ## Download and run
@@ -28,8 +29,10 @@ Win Island runs as a standalone Windows desktop program. It does not require Win
 Each release includes a SHA-256 file. In PowerShell, compare its value with:
 
 ```powershell
-Get-FileHash .\win-island-0.1.0-x64.zip -Algorithm SHA256
+Get-FileHash .\win-island-0.1.1-x64.zip -Algorithm SHA256
 ```
+
+Linux/macOS Releases include `*-linux-source.tar.gz` and `*-macos-source.tar.gz` source archives. They contain no executable or compatibility layer and cannot be run as Linux/macOS versions; see [`docs/PLATFORM-STATUS.md`](docs/PLATFORM-STATUS.md) for native-port status.
 
 The Windows release is unsigned and may show a SmartScreen warning. Download only from this repository's Releases and verify the checksum first.
 

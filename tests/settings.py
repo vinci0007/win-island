@@ -65,7 +65,7 @@ try:
   b=c.create_unicode_buffer(128);u.SendMessageW(control(150),0x189,index,c.addressof(b));return b.value
  test(control(360) and control(361) and not u.IsWindowEnabled(control(360)) and not u.IsWindowEnabled(control(361)),'isolated settings cannot switch the Windows catalog')
  test(time.monotonic()-start<10,'cold settings window initializes without provider/network work')
- test(all(u.GetDlgItem(hwnd,2000+i) for i in range(10)),'ten persistent navigation buttons')
+ test(all(u.GetDlgItem(hwnd,2000+i) for i in range(11)),'eleven persistent navigation buttons')
  test(control(100) and all(not control(cid) for cid in [230,173,126,335,351,138,111,141,167]),'General initially visible, other pages lazy')
  select(100,1)
  test(text(360)=='Enable local card…' and 'installed copy' in text(362),'catalog controls and scope are localized')
@@ -128,7 +128,11 @@ try:
  u.SendMessageW(control(150),0x186,1,0);u.SendMessageW(hwnd,0x111,151,0)
  category(0);select(100,1);category(8)
  test(card(0)=='Holidays' and card(1)=='Calendar' and u.SendMessageW(control(150),0x188,0,0)==0,'moved holiday card keeps selection through relabel')
+ category(10);test(text(380)=='Automatic: yield to overlapping apps; rise while hovered' and text(381)=='Hide the whole island','new overlap choices relabel in English: '+repr((text(380),text(381))))
  category(0);select(100,0)
+ category(10)
+ test(all(control(cid) for cid in [380,381,382]) and u.SendMessageW(control(380),0x147,0,0)==0,'overlap mode, hide scope and topmost opacity controls are available with automatic as default')
+ select(380,2);select(381,1);select(382,4)
  category(9);test(u.SendMessageW(control(167),0x18B,0,0)==2,'media registry is populated only when its section opens')
  u.SendMessageW(control(167),0x186,1,0);u.SendMessageW(hwnd,0x111,169,0)
  category(9)
@@ -153,6 +157,7 @@ try:
  test(after.get('Modules.LyricsFontFamily')=='Segoe UI' and after.get('Modules.LyricsFontSizePt')=='18','custom lyric typography persists')
  test(after.get('Modules.LyricsLongLineMode')=='resize','long-line behavior persists')
  test(after.get('Modules.LyricsPreviousColor')=='#6677FF' and after.get('Modules.LyricsNextColor')=='#FF77AA','independent neighbor colors persist')
+ test(after.get('Behavior.PillZOrderMode')=='hide-overlap' and after.get('Behavior.OverlapHideMode')=='main-info' and after.get('Behavior.PillTopOpacity')=='70' and after.get('Behavior.AlwaysOnTop') is False,'overlap mode, hide scope and opacity persist independently')
  test(after.get('Modules.MainPillMediaSourceOrder')==['source-b','source-a'],'source order persists')
  for key in ['Appearance.ShapeStyle','Modules.Language','Modules.WeatherCity','Modules.MediaKeepMainInfo','Behavior.ExpandHoldSeconds','Modules.NotificationBlockedApps']:
   test(after.get(key)==before.get(key),'unmodified category preserves '+key)

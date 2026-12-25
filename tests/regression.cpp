@@ -39,6 +39,19 @@ int wmain(int argc, wchar_t** argv) {
         std::cout << (ok ? "PASS " : "FAIL ") << name << std::endl;
         if (!ok) ++failures;
     };
+    check(ResolvePillZOrderMode(L"",true)==PillZOrderMode::AlwaysOnTop &&
+              ResolvePillZOrderMode(L"",false)==PillZOrderMode::Automatic &&
+              ResolvePillZOrderMode(L"auto",true)==PillZOrderMode::Automatic,
+          "legacy AlwaysOnTop profiles are retained only when the new mode key is absent");
+    check(!PillShouldBeTopmost(PillZOrderMode::Automatic,false) &&
+              PillShouldBeTopmost(PillZOrderMode::Automatic,true) &&
+              PillShouldBeTopmost(PillZOrderMode::AlwaysOnTop,false) &&
+              !PillShouldBeTopmost(PillZOrderMode::HideOnOverlap,true),
+          "automatic, always-on-top and hide-on-overlap z-order policies are distinct");
+    check(!PillShouldHideForOverlap(PillZOrderMode::Automatic,true) &&
+              PillShouldHideEntireCapsule(PillZOrderMode::HideOnOverlap,OverlapHideMode::WholeCapsule,true) &&
+              !PillShouldHideEntireCapsule(PillZOrderMode::HideOnOverlap,OverlapHideMode::MediaInfo,true),
+          "overlap hide scope distinguishes whole capsule from partial media/info hiding");
     std::vector<uint8_t> impulse(33 * 33); impulse[16 * 33 + 16] = 255;
     const auto gaussian = CylinderLyrics::GaussianAlpha(impulse, 33, 33, 1.2f);
     check(gaussian[16 * 33 + 16] < 255 && gaussian[16 * 33 + 18] > 0,
