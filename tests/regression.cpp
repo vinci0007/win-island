@@ -105,6 +105,19 @@ int wmain(int argc, wchar_t** argv) {
         SetEnvironmentVariableW(L"RUSTYFILES_CONFIG_DIR",oldCount>0&&oldCount<ARRAYSIZE(previousConfig)?previousConfig:nullptr);
     }
     {
+        const std::wstring oldClass=kWindowClass,oldQuitEvent=kAppQuitEventName;
+        const bool oldScoped=g_portProfileScopedInstance;
+        ConfigureProfileScopedInstanceIdentity(L"C:\\Profiles\\WinIsland");
+        const std::wstring firstClass=kWindowClass,firstEvent=kAppQuitEventName;
+        ConfigureProfileScopedInstanceIdentity(L"c:/profiles/winisland/");
+        const bool sameProfile=firstClass==kWindowClass&&firstEvent==kAppQuitEventName;
+        ConfigureProfileScopedInstanceIdentity(L"C:\\Profiles\\RustyFiles\\win-island-profile");
+        check(sameProfile&&firstClass!=kWindowClass&&firstEvent!=kAppQuitEventName&&g_portProfileScopedInstance,
+              "host-managed instance identity is stable per data profile and distinct from portable Win Island");
+        wcscpy_s(kWindowClass,oldClass.c_str());wcscpy_s(kAppQuitEventName,oldQuitEvent.c_str());
+        g_portProfileScopedInstance=oldScoped;
+    }
+    {
         const std::wstring lookPath=g_portStoragePath+L"\\rustyfiles-look.json";
         const std::string look=R"({"version":1,"theme":"dark","language":"en","accent":"#29F7FF","font":"Segoe UI","text_percent":112,"material":"acrylic","colors":{"window":"#20202066","content":"#14141473","text":"#FFFFFFF0","text_secondary":"#FFFFFFB3","border":"#FFFFFF14"}})";
         check(PortWriteAtomic(lookPath,look)&&SetEnvironmentVariableW(L"RUSTYFILES_LOOK",lookPath.c_str())&&

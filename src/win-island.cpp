@@ -314,6 +314,7 @@ thread_local std::wstring g_portStringResult;
 HANDLE g_appQuitEvent = nullptr;
 wchar_t kAppQuitEventName[180] = L"Local\\WinIsland.Application.Quit";
 bool g_portIsolated = false;
+bool g_portProfileScopedInstance = false;
 bool EqualsNoCase(std::wstring_view a, std::wstring_view b);
 std::string PortEscapeJson(std::string_view value);
 
@@ -7716,6 +7717,22 @@ private:
 namespace {
 
 wchar_t kWindowClass[160] = L"WinIsland.Overlay";
+void ConfigureProfileScopedInstanceIdentity(std::wstring_view dataDirectory) {
+    std::wstring normalized(dataDirectory);
+    while (!normalized.empty() && (normalized.back() == L'\\' || normalized.back() == L'/')) normalized.pop_back();
+    for (wchar_t& c : normalized) {
+        if (c == L'/') c = L'\\';
+        c = static_cast<wchar_t>(towlower(c));
+    }
+    unsigned long long hash = 14695981039346656037ull;
+    for (wchar_t c : normalized) {
+        hash ^= static_cast<unsigned long long>(c);
+        hash *= 1099511628211ull;
+    }
+    swprintf_s(kWindowClass, L"WinIsland.Overlay.Profile.%llx", hash);
+    swprintf_s(kAppQuitEventName, L"Local\\WinIsland.Application.Profile.%llx", hash);
+    g_portProfileScopedInstance = true;
+}
 constexpr UINT WM_APP_LAYOUT_CHANGED = WM_APP + 0x442;
 constexpr UINT WM_APP_NEW_EVENT = WM_APP + 0x443;
 // RegisterHotKey cannot associate a hot key with a window created by another
@@ -40414,34 +40431,29 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     }
     LocalFree(argv);
 
-    if (g_portIsolated) {
-        // Profile-scoped identity keeps regression/UI fixtures off the live desktop app.
-        unsigned long long hash=14695981039346656037ull;
-        for(auto c:dataDir){hash^=static_cast<unsigned long long>(towlower(c));hash*=1099511628211ull;}
-        swprintf_s(kWindowClass,L"WinIsland.Overlay.Test.%llx",hash);
-        swprintf_s(kAppQuitEventName,L"Local\\WinIsland.Application.Test.%llx",hash);
+    const std::wstring fullPath = DesktopIntegration::ExePath();
+    if (fullPath.empty()) return 2;
+    const bool hostManagedProfile = DesktopIntegration::IsRustyFilesAddonPath(fullPath) ||
+                                    DesktopIntegration::HasRustyFilesLookEnvironment();
+    if (dataDir.empty()) {
+        const size_t slash = fullPath.find_last_of(L"\\/");
+        const std::wstring exeDir = slash == std::wstring::npos ? L"." : fullPath.substr(0, slash);
+        // Add-on version folders are replaced during upgrades. Persist host-managed
+        // installs in per-user AppData, while a normal portable launch stays beside EXE.
+        if (hostManagedProfile) dataDir = DesktopIntegration::StableAppDataDirectory();
+        if (dataDir.empty()) dataDir = exeDir;
     }
+    g_portStoragePath = dataDir;
+    // A RustyFiles-managed profile must coexist with a portable Win Island that
+    // may already be running. Scope its window class, quit event and mutex to the
+    // stable profile so each installation still prevents its own duplicate.
+    if (g_portIsolated || hostManagedProfile) ConfigureProfileScopedInstanceIdentity(dataDir);
     const std::wstring quitEventName = kAppQuitEventName;
     if (requestQuit) {
         HANDLE event = OpenEventW(EVENT_MODIFY_STATE, FALSE, quitEventName.c_str());
         if (event) { SetEvent(event); CloseHandle(event); }
         return 0;
     }
-
-    if (dataDir.empty()) {
-        const std::wstring fullPath=DesktopIntegration::ExePath();
-        if (fullPath.empty()) return 2;
-        const size_t slash = fullPath.find_last_of(L"\\/");
-        const std::wstring exeDir = slash == std::wstring::npos ? L"." : fullPath.substr(0, slash);
-        // Add-on version folders are replaced during upgrades. Persist host-managed
-        // installs in per-user AppData, while a normal portable launch stays beside EXE.
-        if (DesktopIntegration::IsRustyFilesAddonPath(fullPath) ||
-            DesktopIntegration::HasRustyFilesLookEnvironment()) {
-            dataDir=DesktopIntegration::StableAppDataDirectory();
-        }
-        if (dataDir.empty()) dataDir = exeDir;
-    }
-    g_portStoragePath = dataDir;
     if (uninstall) {
         // Remove only the startup entry owned by this exact executable/profile;
         // never touch another Win Island installation or an unrelated entry.
@@ -40506,7 +40518,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         return 0;
     }
 
-    const std::wstring mutexName = g_portIsolated ? std::wstring(kAppQuitEventName)+L".Instance" : L"Local\\WinIsland.Application";
+    const std::wstring mutexName = g_portProfileScopedInstance
+                                       ? std::wstring(kAppQuitEventName) + L".Instance"
+                                       : L"Local\\WinIsland.Application";
     HANDLE instanceMutex = CreateMutexW(nullptr, TRUE, mutexName.c_str());
     if (!instanceMutex) return 4;
     if (GetLastError() == ERROR_ALREADY_EXISTS) {

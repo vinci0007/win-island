@@ -59,7 +59,7 @@ RustyFiles 当前通过主仓库 [`addons.json`](https://github.com/gelenmedya/r
 
 ### Win Island 当前状态
 
-已具备公开源码、MIT 许可、标签 Release、CI 构建的 x64 ZIP、SVG/PNG/ICO 图标和合成截图；已实现 `RUSTYFILES_LOOK` 启动读取和运行时修改跟随的**部分字段映射**，具体限制见 [RustyFiles PR 说明](docs/RUSTYFILES-PR.md)。**已发布的 v0.1.2 仍把 AddOn 配置放在可替换的版本目录内**；main 上的后续修复已改为标准插件路径使用 `%APPDATA%\\WinIsland` 并安全复制旧配置，但尚未进入带有新远程哈希的 Release。仍未在隔离 RustyFiles 副本中完成实际 Install / Open / Remove / 升级验收，因此不能提交 v0.1.2 作为正式市场条目；下个带稳定配置位置的标签发布并通过宿主验收后再提交上游 PR。
+已具备公开源码、MIT 许可、标签 Release、CI 构建的 x64 ZIP、SVG/PNG/ICO 图标和合成截图；已实现 `RUSTYFILES_LOOK` 启动读取和运行时修改跟随的**部分字段映射**，具体限制见 [RustyFiles PR 说明](docs/RUSTYFILES-PR.md)。**已发布的 v0.1.2 仍把 AddOn 配置放在可替换的版本目录内**；main 上的后续修复已改为标准插件路径使用 `%APPDATA%\\WinIsland`、按稳定 profile 隔离插件进程身份并安全复制旧配置，但尚未进入带有新远程哈希的 Release。在 Windows 10 Pro build 26300 的 RustyFiles 1.3.4 **隔离复制宿主演练**中，已完成安装、打开、升级和移除，并确认 profile 位于独立配置根目录；该演练不是维护者验收，当前修复后的二进制仍需重复完整流程。仍不能提交 v0.1.2 作为正式市场条目；下个带稳定配置位置的标签发布并通过当前二进制宿主验收后再提交上游 PR。
 
 
 ## 构建与测试
