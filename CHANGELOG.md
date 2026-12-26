@@ -4,6 +4,7 @@
 
 - RustyFiles AddOn launches now persist settings in `%APPDATA%\\WinIsland`, outside the replaceable version folder; an inherited `RUSTYFILES_CONFIG_DIR` instead keeps the profile under the isolated host's config root. A matching old version folder's local data is copied only when the stable profile does not already contain that file; portable launches remain EXE-local.
 - RustyFiles-managed instances now use a mutex, window class and quit event scoped to their stable data profile, so Open can run alongside a portable Win Island without attaching to it or being rejected as a duplicate.
+- The RustyFiles look bridge now consumes the documented surface palette tokens, keeps `black` opaque without a backdrop, and selects native Mica / Mica Alt where Windows supports them; unsupported system materials still fall back conservatively to Acrylic.
 - The active karaoke line now paints directly from its cached DirectWrite layout for both wipe hit-testing and glyph drawing, avoiding duplicate per-frame text layout work.
 
 ## 0.1.2

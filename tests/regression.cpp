@@ -119,18 +119,30 @@ int wmain(int argc, wchar_t** argv) {
     }
     {
         const std::wstring lookPath=g_portStoragePath+L"\\rustyfiles-look.json";
-        const std::string look=R"({"version":1,"theme":"dark","language":"en","accent":"#29F7FF","font":"Segoe UI","text_percent":112,"material":"acrylic","colors":{"window":"#20202066","content":"#14141473","text":"#FFFFFFF0","text_secondary":"#FFFFFFB3","border":"#FFFFFF14"}})";
+        const std::string look=R"({"version":1,"theme":"dark","language":"en","accent":"#29F7FF","font":"Segoe UI","text_percent":112,"material":"acrylic","colors":{"window":"#20202066","content":"#14141473","card":"#2C2C2C","text":"#FFFFFFF0","text_secondary":"#FFFFFFB3","text_tertiary":"#FFFFFF75","border":"#FFFFFF14","divider":"#FFFFFF12","accent_text":"#000000E6","hover":"#FFFFFF0F","pressed":"#FFFFFF1A","selection":"#FFFFFF16","danger":"#FF99A4"}})";
         check(PortWriteAtomic(lookPath,look)&&SetEnvironmentVariableW(L"RUSTYFILES_LOOK",lookPath.c_str())&&
               RefreshRustyFilesLook(true),"RustyFiles look.json is discovered from the process environment");
         const auto parsed=CurrentRustyFilesLook();
         check(parsed.valid&&parsed.theme==L"dark"&&parsed.language==L"en"&&parsed.font==L"Segoe UI"&&
-              parsed.textPercent==112&&parsed.material==L"acrylic"&&parsed.secondaryColor==L"#FFFFFFB3",
-              "look.json theme, language, font, text size, material and palette are parsed");
+              parsed.textPercent==112&&parsed.material==L"acrylic"&&parsed.secondaryColor==L"#FFFFFFB3"&&
+              parsed.cardColor==L"#2C2C2C"&&parsed.tertiaryColor==L"#FFFFFF75"&&
+              parsed.dividerColor==L"#FFFFFF12"&&parsed.dangerColor==L"#FF99A4",
+              "look.json theme, language, font, text size, material and complete palette are parsed");
         LoadSettings();
         const auto looked=CurrentSettings();
         check(looked->fontFamily==L"Segoe UI"&&std::fabs(looked->textScale-1.12f)<0.001f&&
-              looked->backdropMaterial==BackdropMaterial::Acrylic&&looked->language==L"en",
-              "live look values are applied to the renderer settings");
+              looked->backdropMaterial==BackdropMaterial::Acrylic&&looked->language==L"en"&&
+              looked->rustyFilesLookPalette&&std::fabs(looked->rustyFilesCardColor.r-0.173f)<0.01f,
+              "live look values are applied to renderer settings and material tokens");
+        const std::string blackLook=R"({"version":1,"theme":"black","language":"en","material":"mica","colors":{"window":"#00000000","content":"#00000000"}})";
+        PortWriteAtomic(lookPath,blackLook);Sleep(20);RefreshRustyFilesLook(true);LoadSettings();
+        check(CurrentSettings()->backdropMaterial==BackdropMaterial::None&&
+              CurrentSettings()->pillBgColor.r==0.0f&&CurrentSettings()->pillBgColor.a==1.0f,
+              "black look stays opaque and disables material backdrops");
+        const std::string micaLook=R"({"version":1,"theme":"dark","language":"en","material":"mica_alt","colors":{"content":"#202020FF"}})";
+        PortWriteAtomic(lookPath,micaLook);Sleep(20);RefreshRustyFilesLook(true);LoadSettings();
+        check(CurrentSettings()->backdropMaterial==BackdropMaterial::MicaAlt,
+              "mica_alt look selects the native Mica Alt path");
         DeleteFileW(lookPath.c_str());SetEnvironmentVariableW(L"RUSTYFILES_LOOK",nullptr);RefreshRustyFilesLook(true);LoadSettings();
     }
     std::vector<uint8_t> impulse(33 * 33); impulse[16 * 33 + 16] = 255;

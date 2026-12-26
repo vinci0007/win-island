@@ -33,11 +33,13 @@ def main() -> None:
 
     source = (ROOT / "src" / "rustyfiles-look.inc").read_text(encoding="utf-8")
     cpp = (ROOT / "src" / "win-island.cpp").read_text(encoding="utf-8")
-    for token in ("RUSTYFILES_LOOK", "RefreshRustyFilesLook", "text_percent", "text_secondary"):
+    for token in ("RUSTYFILES_LOOK", "RefreshRustyFilesLook", "text_percent", "text_secondary", "text_tertiary", "accent_text", "selection", "danger"):
         if token not in source:
             fail(f"look parser is missing {token}")
     if "CurrentRustyFilesLook()" not in cpp or "FollowRustyFilesLook" not in cpp:
         fail("settings loader is not applying the live look")
+    if "BackdropMaterial::Mica" not in cpp or "kDwmwaSystemBackdropType" not in cpp:
+        fail("look material mapping is missing native Mica support")
     desktop = (ROOT / "src" / "desktop-integration.inc").read_text(encoding="utf-8")
     if "IsRustyFilesAddonPath" not in cpp or "StableAppDataDirectory" not in cpp or "RUSTYFILES_CONFIG_DIR" not in desktop:
         fail("RustyFiles add-on data must survive version replacement and respect isolated config roots")

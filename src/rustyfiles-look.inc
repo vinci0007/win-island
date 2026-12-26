@@ -14,7 +14,14 @@ struct RustyFilesLook {
     std::wstring cardColor;
     std::wstring textColor;
     std::wstring secondaryColor;
+    std::wstring tertiaryColor;
     std::wstring borderColor;
+    std::wstring dividerColor;
+    std::wstring accentTextColor;
+    std::wstring hoverColor;
+    std::wstring pressedColor;
+    std::wstring selectionColor;
+    std::wstring dangerColor;
 };
 
 namespace {
@@ -66,7 +73,14 @@ void ReadLookColors(const SharedJson::Json& object, RustyFilesLook* look) {
     look->cardColor = LookString(*colors, "card", 32);
     look->textColor = LookString(*colors, "text", 32);
     look->secondaryColor = LookString(*colors, "text_secondary", 32);
+    look->tertiaryColor = LookString(*colors, "text_tertiary", 32);
     look->borderColor = LookString(*colors, "border", 32);
+    look->dividerColor = LookString(*colors, "divider", 32);
+    look->accentTextColor = LookString(*colors, "accent_text", 32);
+    look->hoverColor = LookString(*colors, "hover", 32);
+    look->pressedColor = LookString(*colors, "pressed", 32);
+    look->selectionColor = LookString(*colors, "selection", 32);
+    look->dangerColor = LookString(*colors, "danger", 32);
     if (look->accent.empty()) look->accent = LookString(*colors, "accent", 32);
 }
 }
