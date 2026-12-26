@@ -38,6 +38,9 @@ def main() -> None:
             fail(f"look parser is missing {token}")
     if "CurrentRustyFilesLook()" not in cpp or "FollowRustyFilesLook" not in cpp:
         fail("settings loader is not applying the live look")
+    desktop = (ROOT / "src" / "desktop-integration.inc").read_text(encoding="utf-8")
+    if "IsRustyFilesAddonPath" not in cpp or "StableAppDataDirectory" not in cpp or "RUSTYFILES_CONFIG_DIR" not in desktop:
+        fail("RustyFiles add-on data must survive version replacement and respect isolated config roots")
     if "CreateTextLayout(toDraw" in cpp:
         fail("karaoke paint still creates a text layout on every frame")
     if "CreateGradientStopCollection(glowStops" in cpp:

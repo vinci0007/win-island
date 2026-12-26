@@ -25,8 +25,8 @@ Win Island runs as a standalone Windows desktop program. It does not require Win
 
 1. Download `win-island-<version>-x64.zip` from [Releases](https://github.com/vinci0007/win-island/releases).
 2. Extract the **entire** ZIP to a writable folder. Do not launch from the archive preview.
-3. Run `win-island.exe`. On first launch it creates `settings.json`, `runtime-values.json` and logs beside the EXE. Do not commit runtime data or personal settings. If an old `data/` directory is present there, missing files are copied on launch without overwriting same-named files; the old directory is kept as a backup. The Settings page can opt the current Windows user into launching at sign-in.
-4. Before upgrading, exit the app and back up the files and personal data beside the EXE. There is no installer; keep those settings files in place when replacing the version.
+3. Run `win-island.exe`. A normal portable launch creates `settings.json`, `runtime-values.json` and logs beside the EXE. When started by RustyFiles AddOns, the app stores its cross-version profile in `%APPDATA%\\WinIsland` so a host upgrade cannot delete it. Do not commit personal runtime data. For a portable folder with a legacy `data/` directory, missing files are copied without overwriting same-named files; the old directory is kept as a backup. The Settings page lets the current Windows user opt into launch at sign-in.
+4. Before upgrading a portable copy, exit the app and back up its EXE-local `settings.json` and runtime data. RustyFiles may replace an add-on's version folder; its settings instead live in `%APPDATA%\\WinIsland` and survive version-folder removal. The project has no separate installer.
 
 Each release includes a SHA-256 file. In PowerShell, compare its value with:
 
@@ -65,7 +65,7 @@ RustyFiles manages its add-on list in the upstream [`addons.json`](https://githu
 
 ### Win Island readiness
 
-Win Island already has a public source repository, MIT license, tagged Release and CI-built x64 ZIP; `win-island.exe` is at the ZIP root. It now includes SVG/PNG/ICO branding, synthetic screenshots and startup/live `RUSTYFILES_LOOK` following; `glass` falls back to Acrylic in the current native backend. Install/Open/Remove and upgrade have not yet been validated in an isolated RustyFiles host. The current upstream `addons.json` has no `win-island` entry, so no upstream PR has been submitted and Win Island is not listed or approved. After host isolation testing, [`assets/rustyfiles-addon-entry.v0.1.2.json`](assets/rustyfiles-addon-entry.v0.1.2.json) is the prepared entry source; the account-level local manifest will not be used as a substitute for store submission.
+Win Island already has a public source repository, MIT license, tagged Release and CI-built x64 ZIP; `win-island.exe` is at the ZIP root. It includes SVG/PNG/ICO branding, synthetic screenshots and startup/live `RUSTYFILES_LOOK` following; `glass` falls back to Acrylic in the current native backend. **The published v0.1.2 still stores an add-on profile in its replaceable version folder.** A follow-up on `main` moves standard RustyFiles add-on profiles to `%APPDATA%\\WinIsland` and safely copies old settings, but that fix is not in the tagged release yet. Install/Open/Remove and upgrade have not been validated in an isolated RustyFiles host, so the pinned v0.1.2 draft must not be submitted as the final listing. A later tag with stable profile storage and isolated host acceptance is required before the upstream PR.
 
 
 ## Build and test

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- RustyFiles AddOn launches now persist settings in `%APPDATA%\\WinIsland`, outside the replaceable version folder; an inherited `RUSTYFILES_CONFIG_DIR` instead keeps the profile under the isolated host's config root. A matching old version folder's local data is copied only when the stable profile does not already contain that file; portable launches remain EXE-local.
+
 ## 0.1.2
 
 - Added an original underwater bouncing-color-balls logo in SVG, PNG and Windows icon formats; the icon is embedded in the EXE and included in the portable package.

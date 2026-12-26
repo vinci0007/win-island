@@ -40408,14 +40408,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     }
 
     if (dataDir.empty()) {
-        wchar_t exePath[32768] = {};
-        const DWORD n = GetModuleFileNameW(nullptr, exePath, ARRAYSIZE(exePath));
-        if (n == 0 || n >= ARRAYSIZE(exePath)) return 2;
-        const std::wstring fullPath(exePath, n);
+        const std::wstring fullPath=DesktopIntegration::ExePath();
+        if (fullPath.empty()) return 2;
         const size_t slash = fullPath.find_last_of(L"\\/");
         const std::wstring exeDir = slash == std::wstring::npos ? L"." : fullPath.substr(0, slash);
-        // Keep portable settings beside the executable; explicit launcher data-dir still wins.
-        dataDir = exeDir;
+        // Add-on version folders are replaced during upgrades. Persist host-managed
+        // installs in per-user AppData, while a normal portable launch stays beside EXE.
+        if (DesktopIntegration::IsRustyFilesAddonPath(fullPath) ||
+            DesktopIntegration::HasRustyFilesLookEnvironment()) {
+            dataDir=DesktopIntegration::StableAppDataDirectory();
+        }
+        if (dataDir.empty()) dataDir = exeDir;
     }
     g_portStoragePath = dataDir;
     if (uninstall) {

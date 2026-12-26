@@ -89,6 +89,22 @@ int wmain(int argc, wchar_t** argv) {
         g_notificationSources=sources;PortSaveNotificationSourcesLocked();
     }
     {
+        const std::wstring hostExe=L"C:\\Users\\test\\rustyfiles\\data\\addons\\win-island\\0.1.2\\win-island.exe";
+        const std::wstring portableExe=L"C:\\Tools\\win-island\\win-island.exe";
+        check(DesktopIntegration::IsRustyFilesAddonPath(hostExe),"versioned RustyFiles add-on install is recognized for stable profile storage");
+        check(!DesktopIntegration::IsRustyFilesAddonPath(portableExe),"portable Win Island keeps its executable-local profile");
+        const auto appData=DesktopIntegration::StableAppDataDirectory();
+        check(!appData.empty()&&EqualsNoCase(DesktopIntegration::BaseName(appData),L"WinIsland"),
+              "RustyFiles add-on settings use a stable per-user AppData directory");
+        wchar_t previousConfig[32768]{};
+        const DWORD oldCount=GetEnvironmentVariableW(L"RUSTYFILES_CONFIG_DIR",previousConfig,ARRAYSIZE(previousConfig));
+        SetEnvironmentVariableW(L"RUSTYFILES_CONFIG_DIR",L"C:\\isolated-rustyfiles-config");
+        const auto isolatedData=DesktopIntegration::StableAppDataDirectory();
+        check(EqualsNoCase(isolatedData,L"C:\\isolated-rustyfiles-config\\win-island-profile"),
+              "isolated RustyFiles copies keep the add-on profile inside their test config root");
+        SetEnvironmentVariableW(L"RUSTYFILES_CONFIG_DIR",oldCount>0&&oldCount<ARRAYSIZE(previousConfig)?previousConfig:nullptr);
+    }
+    {
         const std::wstring lookPath=g_portStoragePath+L"\\rustyfiles-look.json";
         const std::string look=R"({"version":1,"theme":"dark","language":"en","accent":"#29F7FF","font":"Segoe UI","text_percent":112,"material":"acrylic","colors":{"window":"#20202066","content":"#14141473","text":"#FFFFFFF0","text_secondary":"#FFFFFFB3","border":"#FFFFFF14"}})";
         check(PortWriteAtomic(lookPath,look)&&SetEnvironmentVariableW(L"RUSTYFILES_LOOK",lookPath.c_str())&&

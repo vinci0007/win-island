@@ -25,8 +25,8 @@ Win Island 从独立 Windows 桌面程序运行，不需要 Windhawk 注入、Ru
 
 1. 从 [Releases](https://github.com/vinci0007/win-island/releases) 下载 Windows 的 `win-island-版本号-x64.zip`。
 2. 将 ZIP **完整解压到可写目录**，不要从压缩包预览中启动。
-3. 运行 `win-island.exe`。首次启动会在 EXE 同一目录创建 `settings.json`、`runtime-values.json` 和日志等便携运行数据；不要把它们提交到仓库。若该目录已有旧版 `data/`，启动时只复制缺少的文件，不覆盖同名配置，旧目录保留作为备份。设置页可选择当前 Windows 用户是否登录后自动启动。
-4. 更新前退出程序，并备份 EXE 旁的 `settings.json`、运行数据和个人配置。程序没有安装器；替换版本时把旧配置文件原样留在同一目录。
+3. 运行 `win-island.exe`。普通便携启动会在 EXE 同一目录创建 `settings.json`、`runtime-values.json` 和日志等运行数据；由 RustyFiles AddOns 启动的版本会把跨版本配置放在 `%APPDATA%\\WinIsland`，避免宿主升级删除配置。不要把个人运行数据提交到仓库。若普通便携目录已有旧版 `data/`，启动时只复制缺少的文件，不覆盖同名配置，旧目录保留作为备份。设置页可选择当前 Windows 用户是否登录后自动启动。
+4. 更新前退出程序，并备份便携版 EXE 旁的 `settings.json`、运行数据和个人配置。RustyFiles AddOn 的版本目录可由宿主替换；其设置存放在 `%APPDATA%\\WinIsland`，不会随插件版本目录删除。程序没有独立安装器。
 
 Linux / macOS Release 附带 `*-linux-source.tar.gz` 和 `*-macos-source.tar.gz` 源码归档。它们不包含可执行程序或兼容层，不能当成 Linux/macOS 版本启动；原生移植状态见 [`docs/PLATFORM-STATUS.md`](docs/PLATFORM-STATUS.md)。
 
@@ -59,7 +59,7 @@ RustyFiles 当前通过主仓库 [`addons.json`](https://github.com/gelenmedya/r
 
 ### Win Island 当前状态
 
-已具备公开源码、MIT 许可、标签 Release、CI 构建的 x64 ZIP、SVG/PNG/ICO 图标和合成截图，并已实现 `RUSTYFILES_LOOK` 的启动读取与运行时修改跟随；`glass` 在当前 C++ 后端使用 Acrylic 回退。仍未在隔离 RustyFiles 副本中完成实际 Install / Open / Remove / 升级验收，当前官方 `addons.json` 也还没有 `win-island` 条目，因此尚未提交上游 PR，不能称为已上架或通过审核。待宿主隔离验收后，使用 [`assets/rustyfiles-addon-entry.v0.1.2.json`](assets/rustyfiles-addon-entry.v0.1.2.json) 准备正式条目；不会通过改用户账户环境变量来代替市场提交。
+已具备公开源码、MIT 许可、标签 Release、CI 构建的 x64 ZIP、SVG/PNG/ICO 图标和合成截图，并已实现 `RUSTYFILES_LOOK` 的启动读取与运行时修改跟随；`glass` 在当前 C++ 后端使用 Acrylic 回退。**已发布的 v0.1.2 仍把 AddOn 配置放在可替换的版本目录内**；main 上的后续修复已改为标准插件路径使用 `%APPDATA%\\WinIsland` 并安全复制旧配置，但尚未进入带有新远程哈希的 Release。仍未在隔离 RustyFiles 副本中完成实际 Install / Open / Remove / 升级验收，因此不能提交 v0.1.2 作为正式市场条目；下个带稳定配置位置的标签发布并通过宿主验收后再提交上游 PR。
 
 
 ## 构建与测试

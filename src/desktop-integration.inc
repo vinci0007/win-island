@@ -5,6 +5,35 @@ std::wstring ExePath() {
     DWORD n=GetModuleFileNameW(nullptr,path,ARRAYSIZE(path));
     return n && n<ARRAYSIZE(path) ? std::wstring(path,n) : L"";
 }
+std::wstring ParentDirectory(std::wstring path) {
+    while (!path.empty() && (path.back()==L'\\' || path.back()==L'/')) path.pop_back();
+    const size_t slash=path.find_last_of(L"\\/");
+    return slash==std::wstring::npos?L"":path.substr(0,slash);
+}
+std::wstring BaseName(std::wstring_view path) {
+    const size_t slash=path.find_last_of(L"\\/");
+    return std::wstring(slash==std::wstring_view::npos?path:path.substr(slash+1));
+}
+bool IsRustyFilesAddonPath(std::wstring_view exePath) {
+    const auto versionDir=ParentDirectory(std::wstring(exePath));
+    const auto addonDir=ParentDirectory(versionDir);
+    const auto addonsDir=ParentDirectory(addonDir);
+    return EqualsNoCase(BaseName(addonDir),L"win-island") && EqualsNoCase(BaseName(addonsDir),L"addons");
+}
+bool HasRustyFilesLookEnvironment() {
+    wchar_t value[32768]{};
+    const DWORD count=GetEnvironmentVariableW(L"RUSTYFILES_LOOK",value,ARRAYSIZE(value));
+    return count>0 && count<ARRAYSIZE(value);
+}
+std::wstring StableAppDataDirectory() {
+    wchar_t isolatedConfig[32768]{};
+    const DWORD isolatedCount=GetEnvironmentVariableW(L"RUSTYFILES_CONFIG_DIR",isolatedConfig,ARRAYSIZE(isolatedConfig));
+    if (isolatedCount>0 && isolatedCount<ARRAYSIZE(isolatedConfig))
+        return std::wstring(isolatedConfig)+L"\\win-island-profile";
+    wchar_t appData[MAX_PATH]{};
+    if (FAILED(SHGetFolderPathW(nullptr,CSIDL_APPDATA,nullptr,SHGFP_TYPE_CURRENT,appData)) || !appData[0]) return {};
+    return std::wstring(appData)+L"\\WinIsland";
+}
 std::wstring StartupCommand() {
     return L"\""+ExePath()+L"\" --data-dir \""+g_portStoragePath+L"\"";
 }
@@ -30,11 +59,11 @@ bool MigrateLegacyData(const std::wstring& directory) {
     // Copy, never move/overwrite: an interrupted migration is safe to retry and
     // the old data folder remains a backup. A corrupt new file is authoritative.
     const wchar_t* files[]={L"settings.json",L"runtime-values.json",L"notification-sources.json",L"media-sources.json",L"holiday-calendar.json"};
+    const auto exe=ExePath();const auto exeDir=ParentDirectory(exe);
     std::vector<std::wstring> legacy={directory+L"\\data"};
-    const auto exe=ExePath();const auto slash=exe.find_last_of(L"\\/");
-    const auto exeDir=slash==std::wstring::npos?L".":exe.substr(0,slash);
-    const auto parent=exeDir.substr(0,exeDir.find_last_of(L"\\/"));SharedJson::Json marker;
-    if(EqualsNoCase(parent.substr(parent.find_last_of(L"\\/")+1),L"win-island") &&
+    if(IsRustyFilesAddonPath(exe)) legacy.push_back(exeDir); // 0.1.2 test installs used the version folder
+    const auto parent=ParentDirectory(exeDir);SharedJson::Json marker;
+    if(EqualsNoCase(BaseName(parent),L"win-island") &&
        PortReadJson(parent+L"\\installed.json",&marker) && marker.Str("exe")=="win-island.exe")
         legacy.push_back(parent+L"\\data");
     for(auto name:files){
