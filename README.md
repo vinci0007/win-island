@@ -54,12 +54,12 @@ RustyFiles 当前通过主仓库 [`addons.json`](https://github.com/gelenmedya/r
 1. 保持独立公开源码仓库和许可证；插件 ZIP 必须由该仓库的 GitHub Actions 从 `vX.Y.Z` 标签构建并由 Actions bot 附加到 Release，不接受手工上传的替代包。
 2. 提供 ZIP：可执行文件位于压缩包根目录，名称为插件 ID（Win Island 当前 ID / EXE 为 `win-island` / `win-island.exe`）；列表记录精确版本、下载 URL、SHA-256 和字节数。现有 Release 只有 x64 包，暂时只能登记 x64。
 3. 向 RustyFiles 主仓库的 `addons.json` 提交 PR，新增 `by: community`、作者、源码、许可证、英文简介/说明/用法、HTTPS 图标和截图等字段；社区新条目按指南标为 experimental。若插件会改动其安装目录/设置之外的内容，还需声明并验证 `--uninstall` 清理参数。
-4. 按插件指南接入并实时跟随 `RUSTYFILES_LOOK` 指向的 `look.json`。当前已映射主题（包括不透明 black）、单一胶囊的 `window` / `content`（后者优先）、card/text/tertiary/border/divider/accent-text/hover/pressed/selection/danger 调色板 token、强调色、字体、字号和已识别语言标签；支持 Windows 原生 Mica / Mica Alt，不支持时回退 Acrylic。`sidebar` 在 Win Island 中没有独立表面，`theme_setting` 与 HyperGlass `glass` 参数不适用于当前原生渲染器，`glass` 仍因未内置 HyperGlass 而回退 Acrylic。因此仍需动态切换、坏文件恢复、退出跟随、全部设置窗口和宿主侧视觉验收，不能仅凭离线回归宣称完整 look 合规。
+4. 按插件指南接入并实时跟随 `RUSTYFILES_LOOK` 指向的 `look.json`。当前 main 映射主题（包括不透明 black）、单一胶囊的 `window` / `content`（后者优先）、card/text/tertiary/border/divider/hover/pressed/selection/danger 调色板值、强调色、字体、字号和已识别语言标签到渲染器 token；`accent_text` 可读取，但当前没有专门的纯强调色文字表面，`sidebar` 也没有独立表面。支持的 Windows 版本使用原生 Mica / Mica Alt，不支持时回退 Acrylic。`theme_setting` 和 HyperGlass `glass` 参数不用于当前原生渲染器，`glass` 仍因未内置 HyperGlass 而回退 Acrylic。设置界面现有显式跟随开关；坏文件保留最后有效值，文件删除回退本地设置，这些路径有离线回归覆盖。完整宿主视觉一致性和所有真实设置表面仍待审查，不能仅凭离线回归宣称完整 look 合规。
 5. 在隔离副本中验证 Add-ons 页面中的 Install、Open、Remove 和升级流程。指南给出的预检包括 `cargo test -p rf-app --lib addons_page`，以及用 `RUSTYFILES_ADDONS_MANIFEST` 指向测试清单、同时设置独立的 `RUSTYFILES_CONFIG_DIR` 和 `RUSTYFILES_MULTI_INSTANCE=1`。PR 还应说明 CI、网络行为、外部改动/卸载、测试过和未测试的 Windows 版本，并附界面截图；新条目的标题可按指南写成 `Win Island joins the add-on list`。维护者会审阅标签源码和 CI 构建包、核对 SHA-256，并进行 VirusTotal 扫描。
 
 ### Win Island 当前状态
 
-已具备公开源码、MIT 许可、标签 Release、CI 构建的 x64 ZIP、SVG/PNG/ICO 图标和合成截图；已实现 `RUSTYFILES_LOOK` 启动读取和运行时修改跟随，当前 main 还增加了完整调色板 token、不透明 black 语义和原生 Mica/Mica Alt 路径，具体限制见 [RustyFiles PR 说明](docs/RUSTYFILES-PR.md)。**已发布的 v0.1.2 仍把 AddOn 配置放在可替换的版本目录内**；main 上的后续修复已改为标准插件路径使用 `%APPDATA%\\WinIsland`、按稳定 profile 隔离插件进程身份并安全复制旧配置，但尚未进入带有新远程哈希的 Release。在 Windows 10 Pro build 26300 的 RustyFiles 1.3.4 **隔离复制宿主演练**中，已完成旧包安装、升级到本地未标记修复候选、打开和移除，并确认 profile 位于独立配置根目录；该演练不是维护者验收，下一标签包仍需从干净状态重复完整流程。仍不能提交 v0.1.2 作为正式市场条目；下个标签发布、完成 look 动态/视觉验收并通过当前二进制宿主验收后再提交上游 PR。
+已具备公开源码、MIT 许可、标签 Release、CI 构建的 x64 ZIP、SVG/PNG/ICO 图标和合成截图；已实现 `RUSTYFILES_LOOK` 启动读取和运行时修改跟随，当前 main 还增加了已映射的调色板字段、不透明 black 语义、原生 Mica/Mica Alt 路径和设置内显式跟随开关，具体限制见 [RustyFiles PR 说明](docs/RUSTYFILES-PR.md)。**已发布的 v0.1.2 仍把 AddOn 配置放在可替换的版本目录内**；main 上的后续修复已改为标准插件路径使用 `%APPDATA%\\WinIsland`、按稳定 profile 隔离插件进程身份并安全复制旧配置，但尚未进入带有新远程哈希的 Release。在 Windows 10 Pro build 26300 的 RustyFiles 1.3.4 **隔离复制宿主演练**中，已完成旧包安装、升级到本地未标记修复候选、打开和移除，并确认 profile 位于独立配置根目录；该演练不是维护者验收，下一标签包仍需从干净状态重复完整流程。仍不能提交 v0.1.2 作为正式市场条目；下个标签发布、完成宿主视觉验收并通过当前二进制宿主验收后再提交上游 PR。
 
 
 ## 构建与测试

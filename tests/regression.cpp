@@ -126,14 +126,30 @@ int wmain(int argc, wchar_t** argv) {
         check(parsed.valid&&parsed.theme==L"dark"&&parsed.language==L"en"&&parsed.font==L"Segoe UI"&&
               parsed.textPercent==112&&parsed.material==L"acrylic"&&parsed.secondaryColor==L"#FFFFFFB3"&&
               parsed.cardColor==L"#2C2C2C"&&parsed.tertiaryColor==L"#FFFFFF75"&&
-              parsed.dividerColor==L"#FFFFFF12"&&parsed.dangerColor==L"#FF99A4",
-              "look.json theme, language, font, text size, material and complete palette are parsed");
+              parsed.dividerColor==L"#FFFFFF12"&&parsed.accentTextColor==L"#000000E6"&&
+              parsed.hoverColor==L"#FFFFFF0F"&&parsed.pressedColor==L"#FFFFFF1A"&&
+              parsed.selectionColor==L"#FFFFFF16"&&parsed.dangerColor==L"#FF99A4",
+              "look.json theme, language, font, text size, material and defined palette fields are parsed");
         LoadSettings();
         const auto looked=CurrentSettings();
         check(looked->fontFamily==L"Segoe UI"&&std::fabs(looked->textScale-1.12f)<0.001f&&
               looked->backdropMaterial==BackdropMaterial::Acrylic&&looked->language==L"en"&&
-              looked->rustyFilesLookPalette&&std::fabs(looked->rustyFilesCardColor.r-0.173f)<0.01f,
-              "live look values are applied to renderer settings and material tokens");
+              looked->rustyFilesLookPalette&&std::fabs(looked->rustyFilesCardColor.r-0.173f)<0.01f&&
+              std::fabs(looked->textPrimaryColor.a-240.0f/255.0f)<0.01f,
+              "live look values preserve surface tokens and authored text alpha");
+        const auto settingsBeforeOptOut=g_portSettingsJson;
+        SharedJson::Json optOut;optOut.type=SharedJson::Json::Type::Bool;optOut.b=false;
+        for(auto& [key,value]:g_portSettingsJson.obj) {
+            if(key=="Themes.FollowRustyFilesLook") { value=optOut; break; }
+        }
+        LoadSettings();
+        check(!CurrentSettings()->rustyFilesLookPalette&&std::fabs(CurrentSettings()->textScale-1.0f)<0.001f,
+              "follow-look opt-out returns appearance and text size to local settings");
+        g_portSettingsJson=settingsBeforeOptOut;LoadSettings();
+        PortWriteAtomic(lookPath,"{ malformed");Sleep(20);
+        check(!RefreshRustyFilesLook(true)&&CurrentRustyFilesLook().valid&&
+              CurrentRustyFilesLook().theme==L"dark",
+              "malformed atomic look updates retain the last valid appearance");
         const std::string blackLook=R"({"version":1,"theme":"black","language":"en","material":"mica","colors":{"window":"#00000000","content":"#00000000"}})";
         PortWriteAtomic(lookPath,blackLook);Sleep(20);RefreshRustyFilesLook(true);LoadSettings();
         check(CurrentSettings()->backdropMaterial==BackdropMaterial::None&&
@@ -143,7 +159,9 @@ int wmain(int argc, wchar_t** argv) {
         PortWriteAtomic(lookPath,micaLook);Sleep(20);RefreshRustyFilesLook(true);LoadSettings();
         check(CurrentSettings()->backdropMaterial==BackdropMaterial::MicaAlt,
               "mica_alt look selects the native Mica Alt path");
-        DeleteFileW(lookPath.c_str());SetEnvironmentVariableW(L"RUSTYFILES_LOOK",nullptr);RefreshRustyFilesLook(true);LoadSettings();
+        check(DeleteFileW(lookPath.c_str())&&RefreshRustyFilesLook(true)&&!CurrentRustyFilesLook().valid,
+              "deleting look.json clears the host override for settings fallback");
+        SetEnvironmentVariableW(L"RUSTYFILES_LOOK",nullptr);LoadSettings();
     }
     std::vector<uint8_t> impulse(33 * 33); impulse[16 * 33 + 16] = 255;
     const auto gaussian = CylinderLyrics::GaussianAlpha(impulse, 33, 33, 1.2f);

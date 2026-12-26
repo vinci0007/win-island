@@ -15,7 +15,7 @@ constexpr UINT kUiSyncDone=WM_APP+321;
 enum class UiRole { Note, Label, Input, Combo, Color, Switch, Action, List };
 constexpr int kUiWeatherModule=370,kUiTransferModule=371,kUiClipboardModule=372;
 constexpr int kUiHolidayTab=338,kUiCatalogEnable=360,kUiCatalogDisable=361,kUiCatalogStatus=362;
-constexpr int kUiPillZMode=380,kUiOverlapHideMode=381,kUiPillTransparency=382,kUiStartup=383,kUiIdleHide=384,kUiGlobalFont=385,kUiVersion=386;
+constexpr int kUiPillZMode=380,kUiOverlapHideMode=381,kUiPillTransparency=382,kUiStartup=383,kUiIdleHide=384,kUiGlobalFont=385,kUiVersion=386,kUiFollowRustyFilesLook=387;
 constexpr UiTabOption kUiPillZModes[]={{L"自动：有重叠时让前台软件优先，鼠标悬停时置顶",L"auto"},{L"置顶：始终显示在其他窗口上方",L"topmost"},{L"重叠时自动隐藏",L"hide-overlap"}};
 constexpr UiTabOption kUiOverlapHideModes[]={{L"全部收起",L"all"},{L"只隐藏主胶囊信息",L"main-info"},{L"只隐藏媒体信息",L"media-info"}};
 constexpr UiTabOption kUiContents[]={{L"节日倒计时",L"holiday"},{L"时间行",L"time"},{L"天气",L"weather"},{L"硬件",L"hardware"},{L"总网速",L"network"},{L"传输任务（不是总网速）",L"transfer"}};
@@ -116,6 +116,7 @@ std::wstring UiSettingString(PCWSTR key,PCWSTR fallback=L""){auto value=GetStrin
 bool UiBool(PCWSTR key,bool fallback){std::lock_guard lock(g_portSettingsMutex);const auto* v=g_portSettingsJson.Get(PortUtf8(key));if(!v)return fallback;if(v->type==SharedJson::Json::Type::Bool)return v->b;if(v->type==SharedJson::Json::Type::Number)return v->num!=0;return fallback;}
 Settings UiReadModel(){
     Settings m;m.language=UiSettingString(L"Modules.Language",L"zh");m.weatherCity=UiSettingString(L"Modules.WeatherCity",L"Shanghai");
+    m.followRustyFilesLook=UiBool(L"Themes.FollowRustyFilesLook",true);
     m.fontFamily=GetStringSettingWithFallback(L"Themes.FontFamily",L"Appearance.FontFamily");m.notchStyle=UiSettingString(L"Appearance.ShapeStyle",L"notch")==L"notch";
     m.hardwareMonitorInPill=UiBool(L"Modules.HardwareMonitorInPill",false);
     m.mainPillHardwareCpu=UiBool(L"Modules.MainPillHardwareCpu",m.hardwareMonitorInPill);m.mainPillHardwareRam=UiBool(L"Modules.MainPillHardwareRam",m.hardwareMonitorInPill);
@@ -374,6 +375,8 @@ void UiBuildCategory(HWND root,int index){auto& category=g_settingsUi.categories
         const auto transparency=std::to_wstring(Wh_GetIntValue(L"PillTransparencyOverride",-1)>=0?Wh_GetIntValue(L"PillTransparencyOverride",-1):ConfiguredPillTransparency());
         UiCombo(root,kUiPillZMode,L"窗口层级模式",kUiPillZModes,std::size(kUiPillZModes),zMode,y);
         UiCombo(root,kUiOverlapHideMode,L"重叠时隐藏范围",kUiOverlapHideModes,std::size(kUiOverlapHideModes),hideMode,y);
+        UiCheck(root,kUiFollowRustyFilesLook,L"跟随 RustyFiles 外观（look.json）",m.followRustyFilesLook,y);
+        UiLabel(root,L"只影响由 RustyFiles 启动并提供 look.json 的插件实例；关闭后使用 Win Island 本地主题、字体、字号和材质。",y,56);
         UiEdit(root,kUiPillTransparency,L"主胶囊透明度 · %",transparency,y,true);
         EnableWindow(UiItemWindow(root,kUiOverlapHideMode),zMode==L"hide-overlap");
         UiLabel(root,L"透明度适用于所有层级模式：0% 完全不透明，100% 背景完全透明；文字不变透明。",y,48);
@@ -423,7 +426,8 @@ bool SaveSettingsUi(HWND root){
         if(!string(L"Behavior.PillZOrderMode",selected)||
            !string(L"Behavior.OverlapHideMode",UiComboValue(root,kUiOverlapHideMode,L"all"))||
            !number(L"Themes.PillTransparency",UiNumber(root,kUiPillTransparency,0,0,100))||
-           !boolean(L"Behavior.AlwaysOnTop",selected==L"topmost"))return false;
+           !boolean(L"Behavior.AlwaysOnTop",selected==L"topmost")||
+           !boolean(L"Themes.FollowRustyFilesLook",UiChecked(root,kUiFollowRustyFilesLook)))return false;
     }
     if(!SharedJson::ParseJson(json,&current)||!PortWriteAtomic(g_portSettingsPath,json))return false;
     if(cat[6].dirty){Wh_SetIntValue(L"CollapsedLyrics",UiChecked(root,kUiCollapsedLyrics)?1:0);Wh_SetIntValue(L"MediaTabLyricsOverride",-1);}

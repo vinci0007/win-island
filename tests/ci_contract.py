@@ -40,6 +40,15 @@ def main() -> None:
         fail("settings loader is not applying the live look")
     if "BackdropMaterial::Mica" not in cpp or "kDwmwaSystemBackdropType" not in cpp:
         fail("look material mapping is missing native Mica support")
+    if "if (nativeBackdropType)" in cpp or "bool ApplyMaterial(" not in cpp:
+        fail("native backdrop selection must distinguish Mica from the nonzero NONE enum and fall back explicitly")
+    if "const HRESULT result = g_setDwmAttribute" not in cpp or "if (FAILED(result)) return false;" not in cpp:
+        fail("system backdrop requests must check HRESULT before caching the active type")
+    if "if (!g_setWca(s.hwnd, &data)) return false;" not in cpp or "kDwmBackdropUnknown" not in cpp:
+        fail("failed accent requests and hidden native backdrop state must not be cached as active")
+    ui = (ROOT / "src" / "dynamic-island-settings-ui.inc").read_text(encoding="utf-8")
+    if "kUiFollowRustyFilesLook" not in ui or 'boolean(L"Themes.FollowRustyFilesLook"' not in ui:
+        fail("RustyFiles look opt-out must be visible and persist from Settings")
     desktop = (ROOT / "src" / "desktop-integration.inc").read_text(encoding="utf-8")
     if "IsRustyFilesAddonPath" not in cpp or "StableAppDataDirectory" not in cpp or "RUSTYFILES_CONFIG_DIR" not in desktop:
         fail("RustyFiles add-on data must survive version replacement and respect isolated config roots")

@@ -88,6 +88,12 @@ try:
  test(control(383) and not u.IsWindowEnabled(control(383)) and u.SendMessageW(control(385),0x146,0,0)>10,'startup switch is visible but disabled in isolated settings and global fonts are enumerated')
  def footer_visible():
   r=w.RECT();u.GetWindowRect(control(160),c.byref(r));pt=w.POINT(r.left,r.top);u.ScreenToClient(hwnd,c.byref(pt));cr=w.RECT();u.GetClientRect(hwnd,c.byref(cr));return pt.y>=0 and pt.y+r.bottom-r.top<=cr.bottom
+ def visible_in_viewport(cid):
+  h=control(cid)
+  if not h or not u.IsWindowVisible(h):return False
+  r=w.RECT();u.GetWindowRect(h,c.byref(r));top=w.POINT(r.left,r.top);bottom=w.POINT(r.right,r.bottom)
+  u.ScreenToClient(viewport,c.byref(top));u.ScreenToClient(viewport,c.byref(bottom));cr=w.RECT();u.GetClientRect(viewport,c.byref(cr))
+  return top.x>=cr.left and top.y>=cr.top and bottom.x<=cr.right and bottom.y<=cr.bottom
  test(footer_visible(),'save footer visible without scrolling')
  t=time.monotonic();category(1);test(time.monotonic()-t<1,'opening column category responds within one second')
  test(control(230) and control(232) and u.SendMessageW(control(232),0x146,0,0)>10,'installed-font dropdown is populated for main-pill typography')
@@ -137,6 +143,8 @@ try:
  category(0);select(100,1);category(8)
  test(card(0)=='Holidays' and card(1)=='Calendar' and u.SendMessageW(control(150),0x188,0,0)==0,'moved holiday card keeps selection through relabel')
  category(10);test(text(380)=='Always on top' and text(381)=='Hide main-pill information only','current release defaults are relabeled in English: '+repr((text(380),text(381))))
+ test(visible_in_viewport(387) and u.SendMessageW(control(387),0xF0,0,0)==1,'RustyFiles look following is enabled by default and the opt-out is visible without scrolling')
+ check(387,False);test(u.SendMessageW(control(387),0xF0,0,0)==0,'look following can be disabled without removing the local theme controls')
  category(0);select(100,0)
  category(10)
  test(all(control(cid) for cid in [380,381,382]) and u.SendMessageW(control(380),0x147,0,0)==1 and not u.IsWindowEnabled(control(381)),'current topmost default keeps overlap scope disabled')
@@ -167,6 +175,7 @@ try:
  test(after.get('Modules.LyricsLongLineMode')=='resize','long-line behavior persists')
  test(after.get('Modules.LyricsPreviousColor')=='#6677FF' and after.get('Modules.LyricsNextColor')=='#FF77AA','independent neighbor colors persist')
  test(after.get('Behavior.PillZOrderMode')=='hide-overlap' and after.get('Behavior.OverlapHideMode')=='main-info' and after.get('Themes.PillTransparency')=='70' and after.get('Behavior.AlwaysOnTop') is False,'overlap scope and mode-independent transparency persist')
+ test(after.get('Themes.FollowRustyFilesLook') is False,'RustyFiles look opt-out persists independently')
  test(after.get('Modules.MainPillMediaSourceOrder')==['source-b','source-a'],'source order persists')
  for key in ['Appearance.ShapeStyle','Modules.Language','Modules.WeatherCity','Modules.MediaKeepMainInfo','Behavior.ExpandHoldSeconds','Modules.NotificationBlockedApps']:
   test(after.get(key)==before.get(key),'unmodified category preserves '+key)
@@ -186,7 +195,8 @@ try:
  viewport=u.GetDlgItem(hwnd,90);category(8)
  test(card(0)=='Holidays' and card(1)=='Calendar','saved holiday position survives restart')
  category(4);test(text(338)=='Show the Holidays card when expanded' and not u.SendMessageW(control(338),0xF0,0,0),'saved visibility survives restart in English')
- check(338,True);category(6)
+ test(u.SendMessageW(control(387),0xF0,0,0)==0,'look opt-out is visible after restart')
+ check(338,True);category(10);check(387,True);category(6)
  test(text(2006)=='Lyrics' and text(160)=='Save & apply' and text(138)=='Segoe UI','reopened page loads English labels and stored inputs')
  category(0);select(100,0);u.SendMessageW(hwnd,0x111,160,0)
  test(json.loads((fixture/'settings.json').read_text('utf-8-sig')).get('Modules.Language')=='zh','language can be saved back to Chinese')

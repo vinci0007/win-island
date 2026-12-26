@@ -8436,6 +8436,7 @@ struct Settings {
     D2D1_COLOR_F textPrimaryColor = D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f); // #FFFFFF
     D2D1_COLOR_F textSecondaryColor = D2D1::ColorF(0.608f, 0.608f, 0.647f, 1.0f); // #9B9BA5
     bool rustyFilesLookPalette = false;
+    bool followRustyFilesLook = true;
     D2D1_COLOR_F rustyFilesCardColor = D2D1::ColorF(0, 0, 0, -1.0f);
     D2D1_COLOR_F rustyFilesTertiaryColor = D2D1::ColorF(0, 0, 0, -1.0f);
     D2D1_COLOR_F rustyFilesDividerColor = D2D1::ColorF(0, 0, 0, -1.0f);
@@ -12371,11 +12372,12 @@ void LoadSettings() {
     }
 
     // RustyFiles owns look.json. When the user has not opted out, apply the
-    // complete look after the local palette has been resolved so the host's
-    // colors, accent, font, language, text size and material win together.
+    // supported look values after the local palette has been resolved so the
+    // host's colors, accent, font, language, text size and material take precedence.
+    next.followRustyFilesLook = Wh_GetIntSetting(L"Themes.FollowRustyFilesLook") != 0;
     next.rustyFilesLookPalette = false;
     const RustyFilesLook rustyLook = CurrentRustyFilesLook();
-    if (rustyLook.valid && Wh_GetIntSetting(L"Themes.FollowRustyFilesLook") != 0) {
+    if (rustyLook.valid && next.followRustyFilesLook) {
         const bool blackTheme = EqualsNoCase(rustyLook.theme, L"black");
         int lookTheme = -1;
         if (blackTheme) lookTheme = 0;
@@ -12654,6 +12656,7 @@ constexpr DWORD kDwmwaSystemBackdropType = 38;
 constexpr DWORD kDwmBackdropNone = 1;
 constexpr DWORD kDwmBackdropMica = 2;
 constexpr DWORD kDwmBackdropMicaAlt = 4;
+constexpr int kDwmBackdropUnknown = -2;
 constexpr int kMaxPills = 2;  // split / combined layouts still use one silhouette each
 constexpr wchar_t kClassName[] = L"DynamicIslandBackdrop";
 
@@ -12754,39 +12757,40 @@ void DisableTransitions(HWND hwnd) {
     g_setWca(hwnd, &data);
 }
 
-void ApplySystemBackdrop(Slot& s, DWORD type) {
-    if (!s.hwnd || !g_setDwmAttribute || !g_nativeBackdropSupported) return;
-    if (s.systemBackdropType == static_cast<int>(type)) return;
-    g_setDwmAttribute(s.hwnd, kDwmwaSystemBackdropType, &type, sizeof(type));
+bool ApplySystemBackdrop(Slot& s, DWORD type) {
+    if (!s.hwnd || !g_setDwmAttribute || !g_nativeBackdropSupported) return false;
+    if (s.systemBackdropType == static_cast<int>(type)) return true;
+    const HRESULT result = g_setDwmAttribute(s.hwnd, kDwmwaSystemBackdropType, &type, sizeof(type));
+    if (FAILED(result)) return false;
     s.systemBackdropType = static_cast<int>(type);
+    return true;
 }
 
-void ApplyAccent(Slot& s, int state, DWORD color) {
-    if (!s.hwnd || !g_setWca) return;
-    if (s.accentState == state && s.accentColor == color) return;
+bool ApplyAccent(Slot& s, int state, DWORD color) {
+    if (!s.hwnd || !g_setWca) return false;
+    if (s.accentState == state && s.accentColor == color) return true;
     AccentPolicy policy = {};
     policy.accentState = state;
     policy.accentFlags = 0x10;  // clip the accent to the window region
     policy.gradientColor = color;
     CompositionAttribData data = {kWcaAccentPolicy, &policy, sizeof(policy)};
-    g_setWca(s.hwnd, &data);
+    if (!g_setWca(s.hwnd, &data)) return false;
     s.accentState = state;
     s.accentColor = color;
+    return true;
 }
 
-void ClearAccent(Slot& s) {
-    if (!s.hwnd || !g_setWca) {
-        s.accentState = -1;
-        s.accentColor = 0;
-        return;
-    }
-    if (s.accentState == kAccentDisabled) return;
+bool ClearAccent(Slot& s) {
+    if (!s.hwnd) return false;
+    if (s.accentState == -1 || s.accentState == kAccentDisabled) return true;
+    if (!g_setWca) return false;
     AccentPolicy policy = {};
     policy.accentState = kAccentDisabled;
     CompositionAttribData data = {kWcaAccentPolicy, &policy, sizeof(policy)};
-    g_setWca(s.hwnd, &data);
+    if (!g_setWca(s.hwnd, &data)) return false;
     s.accentState = kAccentDisabled;
     s.accentColor = 0;
+    return true;
 }
 
 HWND CreateBackdropWindow(HWND owner) {
@@ -12826,6 +12830,34 @@ void HideSlot(Slot& s) {
     s.visible = false;
     // Force a fresh accent apply on the next show — DWM can drop it while hidden.
     s.accentState = -1;
+    if (s.systemBackdropType == static_cast<int>(kDwmBackdropMica) ||
+        s.systemBackdropType == static_cast<int>(kDwmBackdropMicaAlt)) {
+        s.systemBackdropType = kDwmBackdropUnknown;
+    }
+}
+
+bool ApplyMaterial(Slot& s, BackdropMaterial material, DWORD nativeType, int state, DWORD color,
+                   const D2D1_COLOR_F& tint, float tintAlpha) {
+    const bool wantsNative = material == BackdropMaterial::Mica || material == BackdropMaterial::MicaAlt;
+    if (wantsNative && ApplySystemBackdrop(s, nativeType)) {
+        if (ClearAccent(s)) return true;
+        HideSlot(s);
+        return false;
+    }
+
+    const bool cleared = ApplySystemBackdrop(s, kDwmBackdropNone);
+    if (!cleared && s.systemBackdropType != -1) {
+        HideSlot(s);
+        return false;
+    }
+    const bool applied = wantsNative
+        ? ApplyAccent(s, kAccentEnableAcrylicBlurBehind, ColorToAccentAbgr(tint, tintAlpha))
+        : ApplyAccent(s, state, color);
+    if (!applied) {
+        HideSlot(s);
+        return false;
+    }
+    return true;
 }
 
 void HideAll() {
@@ -12993,9 +13025,7 @@ void Sync(HWND island, POINT origin, const D2D1_RECT_F* rects, const float* radi
         // Accent can still need a refresh after a settings tick that didn't move geometry.
         for (int i = 0; i < count; ++i) {
             if (geom[i].valid && g_slots[i].hwnd) {
-                ApplySystemBackdrop(g_slots[i], nativeBackdropType);
-                if (nativeBackdropType) ClearAccent(g_slots[i]);
-                else ApplyAccent(g_slots[i], state, color);
+                if (!ApplyMaterial(g_slots[i], effectiveMaterial, nativeBackdropType, state, color, tint, tintAlpha)) continue;
             }
         }
         return;
@@ -13013,13 +13043,7 @@ void Sync(HWND island, POINT origin, const D2D1_RECT_F* rects, const float* radi
             s.topMost = wantTopMost;
             if (!s.hwnd) continue;
         }
-        if (nativeBackdropType) {
-            ApplySystemBackdrop(s, nativeBackdropType);
-            ClearAccent(s);
-        } else {
-            ApplySystemBackdrop(s, kDwmBackdropNone);
-            ApplyAccent(s, state, color);
-        }
+        if (!ApplyMaterial(s, effectiveMaterial, nativeBackdropType, state, color, tint, tintAlpha)) continue;
         PlaceSlot(s, prev, geom[i].x, geom[i].y, geom[i].w, geom[i].h, geom[i].radius,
                   geom[i].lift, wantTopMost);
         prev = s.hwnd;
@@ -25268,6 +25292,7 @@ class Renderer {
         D2D1_COLOR_F pressed{};
         D2D1_COLOR_F selection{};
         D2D1_COLOR_F danger{};
+        bool rustyFilesLookPalette = false;
         bool onDark = true;
         float opacity = 1.0f;
     };
@@ -25475,6 +25500,7 @@ class Renderer {
         MaterialTokens t;
         t.opacity = settingsOpacity_;
         t.base = pillBgColor_;
+        t.rustyFilesLookPalette = settings.rustyFilesLookPalette;
 
         // Light surfaces need dark scrims/edges, dark surfaces need light ones.
         const bool onDark = RelativeLuminance(t.base) < 0.45;
@@ -25512,8 +25538,13 @@ class Renderer {
         t.danger = settings.rustyFilesLookPalette && settings.rustyFilesDangerColor.a >= 0.0f
                        ? settings.rustyFilesDangerColor : D2D1::ColorF(1.0f, 0.38f, 0.36f, 1.0f);
 
-        t.textPrimary = WithAlpha(settings.textPrimaryColor, 0.98f);
-        t.textSecondary = WithAlpha(settings.textSecondaryColor, 0.88f);
+        if (settings.rustyFilesLookPalette) {
+            t.textPrimary = settings.textPrimaryColor;
+            t.textSecondary = settings.textSecondaryColor;
+        } else {
+            t.textPrimary = WithAlpha(settings.textPrimaryColor, 0.98f);
+            t.textSecondary = WithAlpha(settings.textSecondaryColor, 0.88f);
+        }
         if (settings.rustyFilesLookPalette && settings.rustyFilesTertiaryColor.a >= 0.0f) {
             t.textTertiary = settings.rustyFilesTertiaryColor;
         } else {
@@ -25775,7 +25806,9 @@ class Renderer {
     // edges competing with the content. The fill alpha in BuildMaterialTokens
     // was raised to carry the separation on its own.
     void DrawCard(D2D1_RECT_F rect, float radius, bool active = false) {
-        ID2D1SolidColorBrush* fill = active ? raisedStrongBrush_.Get() : raisedBrush_.Get();
+        ID2D1SolidColorBrush* fill = active
+            ? (material_.rustyFilesLookPalette ? AcquireBrush(material_.hover) : raisedStrongBrush_.Get())
+            : raisedBrush_.Get();
         if (fill) {
             target_->FillRoundedRectangle(D2D1::RoundedRect(rect, radius, radius), fill);
         }
@@ -27176,7 +27209,13 @@ class Renderer {
     // A row picked with Ctrl+click: an accent wash and outline over its card.
     void DrawPickedRow(D2D1_RECT_F row, float radius) {
         ComPtr<ID2D1SolidColorBrush> wash;
-        if (SUCCEEDED(target_->CreateSolidColorBrush(WithAlpha(material_.accent, 0.16f * settingsOpacity_), &wash)) && wash) {
+        if (material_.rustyFilesLookPalette) {
+            D2D1_COLOR_F washColor = material_.selection;
+            washColor.a *= settingsOpacity_;
+            if (SUCCEEDED(target_->CreateSolidColorBrush(washColor, &wash)) && wash) {
+                target_->FillRoundedRectangle(D2D1::RoundedRect(row, radius, radius), wash.Get());
+            }
+        } else if (SUCCEEDED(target_->CreateSolidColorBrush(WithAlpha(material_.accent, 0.16f * settingsOpacity_), &wash)) && wash) {
             target_->FillRoundedRectangle(D2D1::RoundedRect(row, radius, radius), wash.Get());
         }
         ComPtr<ID2D1SolidColorBrush> edge;
@@ -31809,17 +31848,23 @@ class Renderer {
             1.0f, 1.0f, 1.0f,
             primary ? (isHovered ? 0.16f : 0.080f) : (isHovered ? 0.09f : 0.040f)
         );
-        const D2D1_COLOR_F pressedBg = D2D1::ColorF(
-            currentAccent_.r, currentAccent_.g, currentAccent_.b,
-            primary ? 0.28f : 0.18f
-        );
-
-        const D2D1_COLOR_F currentBg = D2D1::ColorF(
-            restingBg.r + (pressedBg.r - restingBg.r) * press,
-            restingBg.g + (pressedBg.g - restingBg.g) * press,
-            restingBg.b + (pressedBg.b - restingBg.b) * press,
-            restingBg.a + (pressedBg.a - restingBg.a) * press
-        );
+        D2D1_COLOR_F currentBg{};
+        if (material_.rustyFilesLookPalette) {
+            currentBg = press > 0.0f
+                ? MixColor(isHovered ? material_.hover : restingBg, material_.pressed, press)
+                : (isHovered ? material_.hover : restingBg);
+        } else {
+            const D2D1_COLOR_F pressedBg = D2D1::ColorF(
+                currentAccent_.r, currentAccent_.g, currentAccent_.b,
+                primary ? 0.28f : 0.18f
+            );
+            currentBg = D2D1_COLOR_F{
+                restingBg.r + (pressedBg.r - restingBg.r) * press,
+                restingBg.g + (pressedBg.g - restingBg.g) * press,
+                restingBg.b + (pressedBg.b - restingBg.b) * press,
+                restingBg.a + (pressedBg.a - restingBg.a) * press
+            };
+        }
 
         if (ID2D1SolidColorBrush* bg = AcquireBrush(currentBg)) {
             target_->FillEllipse(D2D1::Ellipse(center, r, r), bg);
