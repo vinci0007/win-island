@@ -15,7 +15,7 @@
 - Portable settings and runtime data are created beside the EXE. The optional RustyFiles catalog remains an explicit account-level override, does not modify the host, and removes only its own startup entry during matching uninstall.
 
 - Karaoke lyrics now use a cached text-layout path, a bounded multi-line measurement cache and a reusable wipe glow. The unplayed-to-played transition avoids per-frame DirectWrite and gradient allocations while preserving fractional wipe progress.
-- Added live `RUSTYFILES_LOOK` / `look.json` integration for theme, palette, accent, font, text size, language and material, with a one-second change probe and an opt-out setting. Glass uses Acrylic when the native HyperGlass backend is unavailable.
+- Added live `RUSTYFILES_LOOK` / `look.json` integration for selected theme, color, accent, font, text-size and language fields, with a one-second change probe and opt-out. `window` / `content` map to the same pill fill (`content` wins); other palette fields and HyperGlass parameters are not applied. Mica / Mica Alt currently use the existing generic Blur backdrop; Glass uses Acrylic when HyperGlass is unavailable.
 - Added repository-only add-on contract CI, a pinned v0.1.2 RustyFiles entry draft and synthetic market screenshots; no user manifest or host installation is changed by CI.
 
 ## 0.1.1

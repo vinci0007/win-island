@@ -54,12 +54,12 @@ RustyFiles 当前通过主仓库 [`addons.json`](https://github.com/gelenmedya/r
 1. 保持独立公开源码仓库和许可证；插件 ZIP 必须由该仓库的 GitHub Actions 从 `vX.Y.Z` 标签构建并由 Actions bot 附加到 Release，不接受手工上传的替代包。
 2. 提供 ZIP：可执行文件位于压缩包根目录，名称为插件 ID（Win Island 当前 ID / EXE 为 `win-island` / `win-island.exe`）；列表记录精确版本、下载 URL、SHA-256 和字节数。现有 Release 只有 x64 包，暂时只能登记 x64。
 3. 向 RustyFiles 主仓库的 `addons.json` 提交 PR，新增 `by: community`、作者、源码、许可证、英文简介/说明/用法、HTTPS 图标和截图等字段；社区新条目按指南标为 experimental。若插件会改动其安装目录/设置之外的内容，还需声明并验证 `--uninstall` 清理参数。
-4. 按插件指南实现并实时跟随 `RUSTYFILES_LOOK` 指向的 `look.json`（主题、强调色、字体、字号、语言、材质等），而不是只接受启动时的一次性主题参数。Win Island 默认开启该跟随；将 `Themes.FollowRustyFilesLook` 设为 `false` 可保留本地外观。`glass` 在没有 HyperGlass 原生后端时使用 Acrylic 视觉回退。
+4. 按插件指南接入并实时跟随 `RUSTYFILES_LOOK` 指向的 `look.json`。当前已映射部分字段（主题、强调色、字体、字号、已识别语言标签和所选颜色）；`window` / `content` 共用单一胶囊底色且后者优先，其他调色板字段、`theme_setting` 和 HyperGlass 参数尚未应用。Mica / Mica Alt 映射为现有通用 Blur，`glass` 使用 Acrylic 回退。因此目前不能称为完整 look 合规；`Themes.FollowRustyFilesLook` 设为 `false` 可保留本地外观。
 5. 在隔离副本中验证 Add-ons 页面中的 Install、Open、Remove 和升级流程。指南给出的预检包括 `cargo test -p rf-app --lib addons_page`，以及用 `RUSTYFILES_ADDONS_MANIFEST` 指向测试清单、同时设置独立的 `RUSTYFILES_CONFIG_DIR` 和 `RUSTYFILES_MULTI_INSTANCE=1`。PR 还应说明 CI、网络行为、外部改动/卸载、测试过和未测试的 Windows 版本，并附界面截图；新条目的标题可按指南写成 `Win Island joins the add-on list`。维护者会审阅标签源码和 CI 构建包、核对 SHA-256，并进行 VirusTotal 扫描。
 
 ### Win Island 当前状态
 
-已具备公开源码、MIT 许可、标签 Release、CI 构建的 x64 ZIP、SVG/PNG/ICO 图标和合成截图，并已实现 `RUSTYFILES_LOOK` 的启动读取与运行时修改跟随；`glass` 在当前 C++ 后端使用 Acrylic 回退。**已发布的 v0.1.2 仍把 AddOn 配置放在可替换的版本目录内**；main 上的后续修复已改为标准插件路径使用 `%APPDATA%\\WinIsland` 并安全复制旧配置，但尚未进入带有新远程哈希的 Release。仍未在隔离 RustyFiles 副本中完成实际 Install / Open / Remove / 升级验收，因此不能提交 v0.1.2 作为正式市场条目；下个带稳定配置位置的标签发布并通过宿主验收后再提交上游 PR。
+已具备公开源码、MIT 许可、标签 Release、CI 构建的 x64 ZIP、SVG/PNG/ICO 图标和合成截图；已实现 `RUSTYFILES_LOOK` 启动读取和运行时修改跟随的**部分字段映射**，具体限制见 [RustyFiles PR 说明](docs/RUSTYFILES-PR.md)。**已发布的 v0.1.2 仍把 AddOn 配置放在可替换的版本目录内**；main 上的后续修复已改为标准插件路径使用 `%APPDATA%\\WinIsland` 并安全复制旧配置，但尚未进入带有新远程哈希的 Release。仍未在隔离 RustyFiles 副本中完成实际 Install / Open / Remove / 升级验收，因此不能提交 v0.1.2 作为正式市场条目；下个带稳定配置位置的标签发布并通过宿主验收后再提交上游 PR。
 
 
 ## 构建与测试
