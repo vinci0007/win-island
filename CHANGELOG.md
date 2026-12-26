@@ -3,6 +3,7 @@
 ## Unreleased
 
 - RustyFiles AddOn launches now persist settings in `%APPDATA%\\WinIsland`, outside the replaceable version folder; an inherited `RUSTYFILES_CONFIG_DIR` instead keeps the profile under the isolated host's config root. A matching old version folder's local data is copied only when the stable profile does not already contain that file; portable launches remain EXE-local.
+- The active karaoke line now paints directly from its cached DirectWrite layout for both wipe hit-testing and glyph drawing, avoiding duplicate per-frame text layout work.
 
 ## 0.1.2
 

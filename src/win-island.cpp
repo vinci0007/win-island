@@ -23917,6 +23917,7 @@ class Renderer {
     }
     const void* CylinderMaskForTest() const { return collapsedLyricRollerNext_.blurMasks[0].Get(); }
     std::wstring CollapsedLyricTextForTest() const { return collapsedLyricCur_.text; }
+    uint64_t LyricsMeasureBuildsForTest() const { return lyricsMeasureBuilds_; }
     bool RenderSpectrumOnlyForTest(const SharedState& state,const Settings& settings,double now) {
         if(!target_)return false;BeginFrameResources();target_->BeginDraw();target_->SetTransform(D2D1::IdentityMatrix());target_->Clear(D2D1::ColorF(0,0.0f));
         DrawSpectrum(state,D2D1::RectF(20,20,20+MediaPillLayout::kSpectrumWidth,48),settings,now);return SUCCEEDED(target_->EndDraw());
@@ -27900,6 +27901,9 @@ class Renderer {
             hit->width = width;
             hit->height = height;
             hit->layout->GetMetrics(&hit->metrics);
+#ifdef DYNAMIC_ISLAND_REGRESSION
+            ++lyricsMeasureBuilds_;
+#endif
         }
         hit->used = ++lyricsMeasureUse_;
         *out = hit->layout;
@@ -27919,36 +27923,44 @@ class Renderer {
         }
     }
 
-    // Karaoke effect: a soft wave rides the wipe boundary across the active line.
-    // Text layout measurement is cached separately; the paint path below never
-    // rebuilds DirectWrite layouts or gradient resources for an audio frame.
-    // glyph several times on every audio frame, which made the unplayed -> played
-    // wipe miss compositor deadlines on longer lines. The moving edge glow below
-    // still supplies the transition cue; text itself is rendered only twice.
+    // Karaoke effect: cached text layouts and a reusable gradient keep playback frames
+    // from rebuilding DirectWrite layouts or D2D gradient resources.
     void DrawKaraokeLetterPop(const wchar_t* text, UINT32 textLength, IDWriteTextFormat* format,
-                              D2D1_RECT_F lineRect, float wipeX, float baseOpacity,
-                              float unsungOpacity, bool glowEnabled, float glowStrength,
-                              const Settings& settings) {
-        (void)glowEnabled;
-        (void)glowStrength;
+                              IDWriteTextLayout* layout, D2D1_RECT_F lineRect, float wipeX,
+                              float baseOpacity, float unsungOpacity, const Settings& settings) {
         if (!text || textLength == 0 || !format || baseOpacity <= 0.01f) return;
         if (lineRect.right <= lineRect.left || lineRect.bottom <= lineRect.top) return;
+        if (!layout) {
+            const D2D1_RECT_F shadowRect=D2D1::RectF(lineRect.left+1.0f,lineRect.top+1.0f,
+                                                     lineRect.right+1.0f,lineRect.bottom+1.0f);
+            if (ID2D1SolidColorBrush* shadow=LyricsBrush(settings.lyricsShadowColor,baseOpacity*0.65f))
+                target_->DrawTextW(text,textLength,format,shadowRect,shadow,D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            if (ID2D1SolidColorBrush* unsung=LyricsBrush(settings.lyricsUnplayedColor,baseOpacity*unsungOpacity))
+                target_->DrawTextW(text,textLength,format,lineRect,unsung,D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            if (wipeX>lineRect.left) {
+                target_->PushAxisAlignedClip(D2D1::RectF(lineRect.left,lineRect.top,
+                    std::min(wipeX,lineRect.right),lineRect.bottom),D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                if (ID2D1SolidColorBrush* sung=LyricsBrush(settings.lyricsPlayedColor,baseOpacity))
+                    target_->DrawTextW(text,textLength,format,lineRect,sung,D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                target_->PopAxisAlignedClip();
+            }
+            return;
+        }
 
-        const D2D1_RECT_F shadowRect = D2D1::RectF(
-            lineRect.left + 1.0f, lineRect.top + 1.0f,
-            lineRect.right + 1.0f, lineRect.bottom + 1.0f);
+        const D2D1_POINT_2F origin = D2D1::Point2F(lineRect.left, lineRect.top);
+        const D2D1_POINT_2F shadowOrigin = D2D1::Point2F(lineRect.left + 1.0f, lineRect.top + 1.0f);
         if (ID2D1SolidColorBrush* shadow = LyricsBrush(settings.lyricsShadowColor, baseOpacity * 0.65f))
-            target_->DrawTextW(text, textLength, format, shadowRect, shadow, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            target_->DrawTextLayout(shadowOrigin, layout, shadow, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         if (ID2D1SolidColorBrush* unsung = LyricsBrush(settings.lyricsUnplayedColor,
                                                         baseOpacity * unsungOpacity))
-            target_->DrawTextW(text, textLength, format, lineRect, unsung, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            target_->DrawTextLayout(origin, layout, unsung, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 
         if (wipeX <= lineRect.left) return;
         const D2D1_RECT_F sungClip = D2D1::RectF(
             lineRect.left, lineRect.top, std::min(wipeX, lineRect.right), lineRect.bottom);
         target_->PushAxisAlignedClip(sungClip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         if (ID2D1SolidColorBrush* sung = LyricsBrush(settings.lyricsPlayedColor, baseOpacity))
-            target_->DrawTextW(text, textLength, format, lineRect, sung, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            target_->DrawTextLayout(origin, layout, sung, D2D1_DRAW_TEXT_OPTIONS_CLIP);
         target_->PopAxisAlignedClip();
     }
 
@@ -28257,34 +28269,38 @@ class Renderer {
                         }
                     }
 
+                    ComPtr<IDWriteTextLayout> drawLayout;
+                    float drawnTextWidth = availableWidth;
+                    EnsureLyricsMeasureLayout(toDraw, toDrawLen, drawFormat, availableWidth, lineHeight,
+                                              &drawLayout, &drawnTextWidth);
+
                     if (karaokeProgress >= 0.0f) {
-                        const float renderedTextWidth =
-                            (drawFormat == lyricsActiveFitTextFormat_.Get())
-                                ? availableWidth * 0.96f
-                                : std::min(textWidth, availableWidth);
-                        // measureLayout is the same text on one line in the active face, so its
-                        // hit-test gives the sung fraction of the width at any fitted size.
-                        const float sungFraction = (measureLayout && textWidth > 0.0f)
-                            ? Clamp(KaraokeTiming::LitCharsToX(measureLayout.Get(), karaokeLitChars,
-                                                               toDrawLen, textWidth) / textWidth,
-                                    0.0f, 1.0f)
-                            : karaokeProgress;
+                        const float renderedTextWidth = drawLayout
+                            ? std::min(drawnTextWidth, availableWidth)
+                            : (drawFormat==lyricsActiveFitTextFormat_.Get()?availableWidth*0.96f:std::min(textWidth,availableWidth));
+                        const float sungFraction = drawLayout && drawnTextWidth > 0.0f
+                            ? Clamp(KaraokeTiming::LitCharsToX(drawLayout.Get(),karaokeLitChars,toDrawLen,drawnTextWidth)/drawnTextWidth,0.0f,1.0f)
+                            : (measureLayout && textWidth>0.0f
+                                ? Clamp(KaraokeTiming::LitCharsToX(measureLayout.Get(),karaokeLitChars,toDrawLen,textWidth)/textWidth,0.0f,1.0f)
+                                : karaokeProgress);
                         const float wipeX = activeLineRect.left + sungFraction * renderedTextWidth;
 
                         if (settings.karaokeLetterGlow) {
-                            DrawKaraokeLetterPop(toDraw, toDrawLen, drawFormat, activeLineRect,
-                                                 wipeX, activeBlend * edgeFade, kKaraokeUnsungOpacity,
-                                                 settings.karaokeLetterGlow, lyricsFxMix_, settings);
+                            DrawKaraokeLetterPop(toDraw,toDrawLen,drawFormat,drawLayout.Get(),activeLineRect,wipeX,
+                                                 activeBlend*edgeFade,kKaraokeUnsungOpacity,settings);
                         } else {
                             if (ID2D1SolidColorBrush* unsung = LyricsBrush(settings.lyricsUnplayedColor,
                                                                             activeBlend * edgeFade * kKaraokeUnsungOpacity))
-                                target_->DrawTextW(toDraw, toDrawLen, drawFormat, activeLineRect,
-                                                   unsung, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                                if (drawLayout) target_->DrawTextLayout(D2D1::Point2F(activeLineRect.left,activeLineRect.top),drawLayout.Get(),
+                                                                         unsung,D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                                else target_->DrawTextW(toDraw,toDrawLen,drawFormat,activeLineRect,unsung,D2D1_DRAW_TEXT_OPTIONS_CLIP);
                             if (ID2D1SolidColorBrush* shadow = LyricsBrush(settings.lyricsShadowColor, activeBlend * edgeFade * 0.65f))
-                                target_->DrawTextW(toDraw, toDrawLen, drawFormat,
-                                    D2D1::RectF(activeLineRect.left + 1.0f, activeLineRect.top + 1.0f,
-                                                activeLineRect.right + 1.0f, activeLineRect.bottom + 1.0f),
-                                    shadow, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                                if (drawLayout) target_->DrawTextLayout(D2D1::Point2F(activeLineRect.left+1.0f,activeLineRect.top+1.0f),
+                                                                         drawLayout.Get(),shadow,D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                                else target_->DrawTextW(toDraw,toDrawLen,drawFormat,
+                                    D2D1::RectF(activeLineRect.left+1.0f,activeLineRect.top+1.0f,
+                                                activeLineRect.right+1.0f,activeLineRect.bottom+1.0f),
+                                    shadow,D2D1_DRAW_TEXT_OPTIONS_CLIP);
 
                             if (wipeX > activeLineRect.left) {
                                 D2D1_RECT_F sungClip = D2D1::RectF(
@@ -28292,8 +28308,9 @@ class Renderer {
                                     std::min(wipeX, activeLineRect.right), activeLineRect.bottom);
                                 target_->PushAxisAlignedClip(sungClip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                                 if (ID2D1SolidColorBrush* sung = LyricsBrush(settings.lyricsPlayedColor, activeBlend * edgeFade))
-                                    target_->DrawTextW(toDraw, toDrawLen, drawFormat, activeLineRect,
-                                                       sung, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                                    if (drawLayout) target_->DrawTextLayout(D2D1::Point2F(activeLineRect.left,activeLineRect.top),
+                                                                             drawLayout.Get(),sung,D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                                    else target_->DrawTextW(toDraw,toDrawLen,drawFormat,activeLineRect,sung,D2D1_DRAW_TEXT_OPTIONS_CLIP);
                                 target_->PopAxisAlignedClip();
                             }
                         }
@@ -28318,8 +28335,9 @@ class Renderer {
                                     D2D1::Point2F(wipeX - trailWidth, y),
                                     D2D1::Point2F(wipeX + leadWidth, y))) {
                                 glowBrush->SetOpacity(peakAlpha);
-                                target_->DrawTextW(toDraw, toDrawLen, drawFormat, activeLineRect,
-                                                   glowBrush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                                if (drawLayout) target_->DrawTextLayout(D2D1::Point2F(activeLineRect.left,activeLineRect.top),
+                                                                         drawLayout.Get(),glowBrush,D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                                else target_->DrawTextW(toDraw,toDrawLen,drawFormat,activeLineRect,glowBrush,D2D1_DRAW_TEXT_OPTIONS_CLIP);
                             }
                         }
                     } else {
@@ -35002,6 +35020,9 @@ class Renderer {
     double lyricsHighlightFadeStartTime_ = -1.0;
     LyricsMeasureCacheEntry lyricsMeasureCache_[4];
     uint64_t lyricsMeasureUse_ = 0;
+#ifdef DYNAMIC_ISLAND_REGRESSION
+    uint64_t lyricsMeasureBuilds_ = 0;
+#endif
 
     ComPtr<IDWriteTextFormat> lyricsActiveTextFormat_;
     float lyricsActiveTextFormatSize_ = -1.0f;

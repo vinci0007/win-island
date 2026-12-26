@@ -416,6 +416,16 @@ int wmain(int argc, wchar_t** argv) {
         check(rendered&&red>5&&green>5&&blue>5,"custom played, unplayed and shadow colors reach the real lyric renderer");
         wchar_t name[64]{};swprintf_s(name,L"fixture-lyrics-colors-%d.bmp",view);saveFrame(name);
     }
+    state.lyrics.lines=LyricsLines({{0,L"cached karaoke transition"},{20000,L"next line"}});
+    state.media.positionTicks=10000000;
+    const uint64_t layoutBuildsBefore=renderer.LyricsMeasureBuildsForTest();
+    bool karaokeFramesOk=true;
+    for(int frame=0;frame<20;++frame){
+        state.media.positionTicks=10000000+static_cast<int64_t>(frame)*250000;
+        karaokeFramesOk=renderer.RenderLyricsOnlyForTest(state,settings,2,NowSeconds()+30.0+frame/60.0)&&karaokeFramesOk;
+    }
+    check(karaokeFramesOk&&renderer.LyricsMeasureBuildsForTest()-layoutBuildsBefore==1,
+          "twenty advancing karaoke frames reuse one DirectWrite layout while the wipe moves smoothly");
     // New main-pill configuration and parsing checks are independent of the legacy layout fixtures.
     Settings configured=GetSettingsCopy();enableTestModules(configured);configured.mainPillColumnLayoutEnabled=true;
     configured.hardwareMonitorInPill=true;configured.mainPillHardwareCpu=configured.mainPillHardwareRam=configured.mainPillHardwareGpu=configured.mainPillHardwareDisk=true;

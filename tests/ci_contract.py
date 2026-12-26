@@ -41,6 +41,8 @@ def main() -> None:
     desktop = (ROOT / "src" / "desktop-integration.inc").read_text(encoding="utf-8")
     if "IsRustyFilesAddonPath" not in cpp or "StableAppDataDirectory" not in cpp or "RUSTYFILES_CONFIG_DIR" not in desktop:
         fail("RustyFiles add-on data must survive version replacement and respect isolated config roots")
+    if "DrawTextLayout(origin, layout" not in cpp:
+        fail("karaoke wipe is not painting from its cached DirectWrite layout")
     if "CreateTextLayout(toDraw" in cpp:
         fail("karaoke paint still creates a text layout on every frame")
     if "CreateGradientStopCollection(glowStops" in cpp:
