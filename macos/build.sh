@@ -20,5 +20,5 @@ cp "$root/Info.plist" "$app/Contents/Info.plist"
 chmod +x "$app/Contents/MacOS/WinIsland"
 zip="$dist/win-island-$version-macos.zip"
 (cd "$dist" && ditto -c -k --sequesterRsrc --keepParent WinIsland.app "$zip")
-shasum -a 256 "$zip" > "$zip.sha256"
+shasum -a 256 "$(basename "$zip")" > "$(basename "$zip").sha256"
 printf 'Built %s (%s bytes)\n' "$zip" "$(stat -f '%z' "$zip")"
