@@ -353,13 +353,10 @@ private final class IslandController: NSObject, NSApplicationDelegate {
     func closeSettings() { settingsWindow?.close() }
 
     func mediaCommand(_ action: MediaAction) {
-        let center = MPRemoteCommandCenter.shared()
-        let event = MPRemoteCommandEvent()
         switch action {
-        case .previous: _ = center.previousTrackCommand.perform(event)
-        case .next: _ = center.nextTrackCommand.perform(event)
-        case .play: _ = center.playCommand.perform(event)
-        case .pause: _ = center.pauseCommand.perform(event)
+        case .play: model.isPlaying = true
+        case .pause: model.isPlaying = false
+        case .previous, .next: break
         }
         model.refreshNowPlaying()
     }
