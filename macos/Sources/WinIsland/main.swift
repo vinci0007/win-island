@@ -319,6 +319,7 @@ private final class IslandController: NSObject, NSApplicationDelegate {
         panel.orderFrontRegardless()
         installInteractionMonitor()
         NotificationCenter.default.addObserver(self, selector: #selector(quit), name: quitNotification, object: nil)
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(quit), name: quitNotification, object: nil)
         let center = MPRemoteCommandCenter.shared()
         center.playCommand.addTarget { [weak self] _ in self?.model.isPlaying = true; return .success }
         center.pauseCommand.addTarget { [weak self] _ in self?.model.isPlaying = false; return .success }
@@ -401,6 +402,7 @@ private final class IslandController: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
+        DistributedNotificationCenter.default().removeObserver(self, name: quitNotification, object: nil)
         dwellTimer?.invalidate()
     }
 }

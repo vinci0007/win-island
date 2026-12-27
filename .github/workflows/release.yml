@@ -1,4 +1,4 @@
-name: Cross-platform source archives and Windows x64 release
+name: Cross-platform source archives, Windows x64 and native macOS release
 
 on:
   pull_request:
@@ -132,5 +132,5 @@ jobs:
           sha256sum --check --strict *.sha256
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Win Island $GITHUB_REF_NAME" \
-            --notes "Win Island $GITHUB_REF_NAME：新增置顶模式点击穿透锁、稳定 RustyFiles profile、运行时 look 跟随与安全卸载。Windows x64 是唯一可运行二进制；Linux/macOS 附件是源码包，不是原生应用。 / Added the topmost click-through lock, stable RustyFiles profiles, live look following and safe uninstall. Windows x64 is the only runnable binary; Linux/macOS attachments are source archives, not native apps. Unsigned portable build. MIT derivative of devcode90/Dynamic-Island-for-Windows." \
+            --notes "Win Island $GITHUB_REF_NAME：新增置顶模式点击穿透锁、稳定 RustyFiles profile、运行时 look 跟随与安全卸载；同时提供独立原生 macOS SwiftUI/AppKit 应用。Windows x64 是 RustyFiles 插件包；macOS 附件是独立原生应用；Linux 附件仍是源码包。 / Added the topmost click-through lock, stable RustyFiles profiles, live look following and safe uninstall, plus a separate native macOS SwiftUI/AppKit app. Windows x64 is the RustyFiles add-on package; macOS is a separate native app; Linux remains source-only. Unsigned Windows portable build. MIT derivative of devcode90/Dynamic-Island-for-Windows." \
             *.zip *.tar.gz *.sha256
