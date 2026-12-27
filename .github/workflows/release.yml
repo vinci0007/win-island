@@ -95,9 +95,28 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  macos-native:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build the native macOS app
+        shell: bash
+        run: bash macos/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: win-island-macos-native
+          path: |
+            dist/win-island-*-macos.zip
+            dist/win-island-*-macos.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, linux-source, macos-source]
+    needs: [windows, linux-source, macos-source, macos-native]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -113,5 +132,5 @@ jobs:
           sha256sum --check --strict *.sha256
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Win Island $GITHUB_REF_NAME" \
-            --notes 'v0.1.2：新增歌词平滑渲染缓存、RustyFiles look.json 跟随及插件契约 CI。Windows x64 是唯一可运行二进制；Linux/macOS 附件是源码包，不是原生应用。 / Added cached smooth karaoke rendering, live RustyFiles look.json following, and add-on contract CI. Windows x64 is the only runnable binary; Linux/macOS attachments are source archives, not native apps. Unsigned portable build. MIT derivative of devcode90/Dynamic-Island-for-Windows.' \
+            --notes "Win Island $GITHUB_REF_NAME：新增置顶模式点击穿透锁、稳定 RustyFiles profile、运行时 look 跟随与安全卸载。Windows x64 是唯一可运行二进制；Linux/macOS 附件是源码包，不是原生应用。 / Added the topmost click-through lock, stable RustyFiles profiles, live look following and safe uninstall. Windows x64 is the only runnable binary; Linux/macOS attachments are source archives, not native apps. Unsigned portable build. MIT derivative of devcode90/Dynamic-Island-for-Windows." \
             *.zip *.tar.gz *.sha256

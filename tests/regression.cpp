@@ -126,7 +126,7 @@ int wmain(int argc, wchar_t** argv) {
         g_notificationSources=sources;PortSaveNotificationSourcesLocked();
     }
     {
-        const std::wstring hostExe=L"C:\\Users\\test\\rustyfiles\\data\\addons\\win-island\\0.1.2\\win-island.exe";
+        const std::wstring hostExe=L"C:\\Users\\test\\rustyfiles\\data\\addons\\win-island\\0.1.3\\win-island.exe";
         const std::wstring portableExe=L"C:\\Tools\\win-island\\win-island.exe";
         check(DesktopIntegration::IsRustyFilesAddonPath(hostExe),"versioned RustyFiles add-on install is recognized for stable profile storage");
         check(!DesktopIntegration::IsRustyFilesAddonPath(portableExe),"portable Win Island keeps its executable-local profile");

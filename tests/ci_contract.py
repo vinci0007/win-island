@@ -22,10 +22,10 @@ def fail(message: str) -> None:
 
 def main() -> None:
     version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    if version != "0.1.2":
-        fail(f"VERSION must be 0.1.2 for this release line, got {version!r}")
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         fail("VERSION is not semantic-version shaped")
+    if version != "0.1.3":
+        fail(f"VERSION must be 0.1.3 for this release line, got {version!r}")
 
     defaults = json.loads((ROOT / "assets" / "defaults.json").read_text(encoding="utf-8-sig"))
     if defaults.get("Themes.FollowRustyFilesLook") is not True:
@@ -67,7 +67,10 @@ def main() -> None:
     if "CreateGradientStopCollection(glowStops" in cpp:
         fail("karaoke glow still allocates gradient resources on every frame")
 
-    entry_path = ROOT / "assets" / "rustyfiles-addon-entry.v0.1.2.json"
+    expected_entry = ROOT / "assets" / f"rustyfiles-addon-entry.v{version}.json"
+    if not expected_entry.is_file():
+        fail(f"prepared RustyFiles entry is missing for {version}")
+    entry_path = expected_entry
     entry = json.loads(entry_path.read_text(encoding="utf-8"))
     if entry.get("id") != "win-island" or entry.get("by") != "community":
         fail("prepared RustyFiles entry has the wrong identity")
@@ -75,13 +78,20 @@ def main() -> None:
         fail("prepared entry is missing community/experimental/source metadata")
     x64 = entry.get("files", {}).get("x64", {})
     if entry.get("version") != version or not re.fullmatch(r"[0-9a-f]{64}", x64.get("sha256", "")):
-        fail("prepared x64 entry must pin the 0.1.2 Release digest")
+        fail("prepared x64 entry must pin the current Release digest")
     if not isinstance(x64.get("size"), int) or x64["size"] <= 0:
         fail("prepared x64 entry must pin a positive byte size")
     for url_key in ("url", "icon"):
         value = entry.get(url_key) or x64.get(url_key)
         if not isinstance(value, str) or not value.startswith("https://"):
             fail(f"{url_key} must use HTTPS")
+
+    mac_main = ROOT / "macos" / "Sources" / "WinIsland" / "main.swift"
+    if not mac_main.is_file():
+        fail("native macOS target is missing")
+    mac_source = mac_main.read_text(encoding="utf-8")
+    if "interactionUnlockDelayMs" not in mac_source or "RUSTYFILES_LOOK" not in mac_source:
+        fail("native macOS target must include look following and click-through settings")
 
     for script in (ROOT / "scripts").glob("*.py"):
         result = subprocess.run([sys.executable, "-m", "py_compile", str(script)], cwd=ROOT)

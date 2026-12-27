@@ -95,10 +95,15 @@ def package():
     dest = DIST/f'win-island-{VERSION}-x64.zip'
     with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
         # Do not glob: runtime profiles, logs, build tools and test data are private.
+        # Keep the release bytes reproducible across local verification and the bot runner.
         for path in [EXE, SEED, ROOT/'assets/win-island-logo.png', ROOT/'assets/win-island-logo.svg', ROOT/'assets/win-island.ico',
                      *[ROOT/name for name in ('VERSION','LICENSE','THIRD-PARTY-NOTICES.md','CHANGELOG.md',
                                                         'README.md','README.en.md')]]:
-            z.write(path,path.name)
+            info = zipfile.ZipInfo(path.name, (1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 0
+            info.external_attr = 0o644 << 16
+            z.writestr(info, path.read_bytes())
     digest=hashlib.sha256(dest.read_bytes()).hexdigest()
     (DIST/(dest.name+'.sha256')).write_text(f'{digest}  {dest.name}\n',encoding='ascii')
     print(dest.name, dest.stat().st_size, digest)

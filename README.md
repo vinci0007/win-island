@@ -1,6 +1,6 @@
 # Win Island
 
-**Windows 灵动岛独立版** · Windows x64 · `0.1.2` · MIT
+**Windows 灵动岛独立版** · Windows x64 · `0.1.3` · MIT
 
 Win Island 是对 [Dynamic Island for Windows](https://github.com/devcode90/Dynamic-Island-for-Windows) 的独立二次开发。上游由 **Himanshu（devcode90）** 创作，原始 MIT 许可证、版权声明及项目文件保存在 [`LICENSE`](LICENSE)、[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) 和 [`upstream/`](upstream/) 中。Win Island 不是原作者发布的版本，也不代表其背书。
 
@@ -8,7 +8,7 @@ Win Island 是对 [Dynamic Island for Windows](https://github.com/devcode90/Dyna
 
 ![Win Island logo](assets/win-island-logo.png)
 
-> Windows x64 是目前唯一提供可运行二进制的目标平台。Linux / macOS Release 会附带源码归档，**不是**可执行版本；两个平台的原生移植尚未完成。自动回归与隔离 UI 测试也不等同于真实桌面交互或 RustyFiles 宿主验收。
+> **Windows x64** 是完整功能桌面目标。**macOS** 在 0.1.3 增加了原生 SwiftUI/AppKit 应用；Linux 及 Windows 专属系统提供者仍是独立工作。macOS 版本不是 Wine 兼容层；自动回归仍不等同于真实桌面交互或 RustyFiles 宿主验收。
 
 ## 功能
 
@@ -28,9 +28,9 @@ Win Island 从独立 Windows 桌面程序运行，不需要 Windhawk 注入、Ru
 3. 运行 `win-island.exe`。普通便携启动会在 EXE 同一目录创建 `settings.json`、`runtime-values.json` 和日志等运行数据；由 RustyFiles AddOns 启动的版本会把跨版本配置放在 `%APPDATA%\\WinIsland`，避免宿主升级删除配置。不要把个人运行数据提交到仓库。若普通便携目录已有旧版 `data/`，启动时只复制缺少的文件，不覆盖同名配置，旧目录保留作为备份。设置页可选择当前 Windows 用户是否登录后自动启动。
 4. 更新前退出程序，并备份便携版 EXE 旁的 `settings.json`、运行数据和个人配置。RustyFiles AddOn 的版本目录可由宿主替换；其设置存放在 `%APPDATA%\\WinIsland`，不会随插件版本目录删除。程序没有独立安装器。
 
-Linux / macOS Release 附带 `*-linux-source.tar.gz` 和 `*-macos-source.tar.gz` 源码归档。它们不包含可执行程序或兼容层，不能当成 Linux/macOS 版本启动；原生移植状态见 [`docs/PLATFORM-STATUS.md`](docs/PLATFORM-STATUS.md)。
+macOS Release 还包含 `win-island-0.1.3-macos.zip`，内含原生 `WinIsland.app`。它提供浮动岛、系统正在播放媒体控制、共享 look 跟随、设置保存及点击穿透锁；DirectWrite、WinRT、DWM、Windows 注册表启动项和 Windows 硬件提供者不属于 macOS 后端。Linux Release 仍是源码归档，不包含可执行程序。
 
-Release 包含 SHA-256 文件。PowerShell 可通过 `Get-FileHash .\win-island-0.1.2-x64.zip -Algorithm SHA256` 核对下载值。Windows 发行包未签名，首次运行可能出现 SmartScreen 提示；只从本仓库 Releases 获取并先核对校验值。
+Release 包含 SHA-256 文件。PowerShell 可通过 `Get-FileHash .\win-island-0.1.3-x64.zip -Algorithm SHA256` 核对下载值。Windows 发行包未签名，首次运行可能出现 SmartScreen 提示；只从本仓库 Releases 获取并先核对校验值。
 
 ## Linux 后续支持计划
 
@@ -41,7 +41,7 @@ Release 包含 SHA-256 文件。PowerShell 可通过 `Get-FileHash .\win-island-
 3. **接入 Linux 系统能力**：评估 MPRIS 媒体、通知、剪贴板和硬件信息接口，并明确各桌面环境的权限和差异。
 4. **建立原生验证与发行**：增加 Linux CI 和合成/桌面测试，再决定 AppImage、Flatpak 或发行版包等形式；不把 Wine 兼容层当作原生支持。
 
-完成这些阶段前不会把源码归档称为 Linux 版本。macOS 目前同样只有源码归档，尚无原生支持时间表。
+完成这些阶段前不会把源码归档称为 Linux 版本。macOS 原生版本见 [`macos/README.md`](macos/README.md)，其 Windows 专属模块保持明确未实现，避免静默伪装成跨平台功能。
 
 ## 可选：RustyFiles 插件清单
 

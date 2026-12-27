@@ -1,6 +1,6 @@
 # Win Island
 
-**Standalone Windows desktop island** · Windows x64 · `0.1.2` · MIT
+**Standalone Windows desktop island** · Windows x64 · `0.1.3` · MIT
 
 Win Island is an independent derivative of [Dynamic Island for Windows](https://github.com/devcode90/Dynamic-Island-for-Windows), originally created by **Himanshu (devcode90)**. The upstream MIT license, copyright notice, and project snapshot are retained in [`LICENSE`](LICENSE), [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md), and [`upstream/`](upstream/). Win Island is not an upstream release and is not endorsed by the original author.
 
@@ -8,7 +8,7 @@ Win Island is an independent derivative of [Dynamic Island for Windows](https://
 
 ![Win Island logo](assets/win-island-logo.png)
 
-> Windows x64 is currently the only platform with a runnable binary. Linux/macOS Releases include source archives, **not** executables; native ports are not implemented. Automated regressions and isolated UI tests are not the same as real-desktop interaction or RustyFiles host acceptance.
+> **Windows x64** is the full-featured desktop target. **macOS** gains a native SwiftUI/AppKit application in 0.1.3; Linux and the Windows-only system providers remain separate work. The macOS app is not a Wine compatibility layer; automated regressions still do not replace real desktop interaction or RustyFiles host acceptance.
 
 ## Features
 
@@ -31,10 +31,10 @@ Win Island runs as a standalone Windows desktop program. It does not require Win
 Each release includes a SHA-256 file. In PowerShell, compare its value with:
 
 ```powershell
-Get-FileHash .\win-island-0.1.2-x64.zip -Algorithm SHA256
+Get-FileHash .\win-island-0.1.3-x64.zip -Algorithm SHA256
 ```
 
-Linux/macOS Releases include `*-linux-source.tar.gz` and `*-macos-source.tar.gz` source archives. They contain no executable or compatibility layer and cannot be run as Linux/macOS versions; see [`docs/PLATFORM-STATUS.md`](docs/PLATFORM-STATUS.md) for native-port status.
+The macOS Release also contains `win-island-0.1.3-macos.zip` with a native `WinIsland.app`. It provides the floating island, now-playing media controls, shared look following, settings persistence and the click-through interaction lock; DirectWrite, WinRT, DWM, Windows registry startup and Windows hardware providers are not part of the macOS backend. The Linux Release remains a source archive and contains no executable.
 
 The Windows release is unsigned and may show a SmartScreen warning. Download only from this repository's Releases and verify the checksum first.
 
@@ -47,7 +47,7 @@ Only Windows x64 currently has a runnable build. The Linux Release asset is a so
 3. **Integrate Linux services:** evaluate MPRIS, notifications, clipboard and hardware-information APIs, including desktop-specific permission and behavior differences.
 4. **Validate and package natively:** add Linux CI and synthetic/desktop tests, then choose an AppImage, Flatpak or distribution-package format. Wine is not a substitute for native support.
 
-Until these phases are complete, source archives will not be described as Linux releases. macOS also has a source archive only and no native-support schedule yet.
+Until these phases are complete, source archives will not be described as Linux releases. The native macOS target is documented in [`macos/README.md`](macos/README.md); its Windows-only providers remain explicitly absent rather than being silently emulated.
 
 ## Optional RustyFiles catalog
 
