@@ -30,6 +30,8 @@ def main() -> None:
     defaults = json.loads((ROOT / "assets" / "defaults.json").read_text(encoding="utf-8-sig"))
     if defaults.get("Themes.FollowRustyFilesLook") is not True:
         fail("fresh defaults must follow RustyFiles look.json")
+    if defaults.get("Behavior.InteractionLock") is not False or defaults.get("Behavior.InteractionUnlockDelayMs") != 1000:
+        fail("click-through interaction lock must default off with a one-second hover delay")
 
     source = (ROOT / "src" / "rustyfiles-look.inc").read_text(encoding="utf-8")
     cpp = (ROOT / "src" / "win-island.cpp").read_text(encoding="utf-8")
@@ -46,9 +48,15 @@ def main() -> None:
         fail("system backdrop requests must check HRESULT before caching the active type")
     if "if (!g_setWca(s.hwnd, &data)) return false;" not in cpp or "kDwmBackdropUnknown" not in cpp:
         fail("failed accent requests and hidden native backdrop state must not be cached as active")
+    if "PillInteractionIsLocked(" not in cpp or "Behavior.InteractionUnlockDelayMs" not in cpp:
+        fail("interaction lock is not connected to the delayed click-through policy")
+    if "SetClickThrough(hwnd, interactionLocked ||" not in cpp:
+        fail("interaction lock does not feed the real overlay click-through path")
     ui = (ROOT / "src" / "dynamic-island-settings-ui.inc").read_text(encoding="utf-8")
     if "kUiFollowRustyFilesLook" not in ui or 'boolean(L"Themes.FollowRustyFilesLook"' not in ui:
         fail("RustyFiles look opt-out must be visible and persist from Settings")
+    if "kUiInteractionLock" not in ui or 'boolean(L"Behavior.InteractionLock"' not in ui:
+        fail("click-through lock must be visible and persist from Settings")
     desktop = (ROOT / "src" / "desktop-integration.inc").read_text(encoding="utf-8")
     if "IsRustyFilesAddonPath" not in cpp or "StableAppDataDirectory" not in cpp or "RUSTYFILES_CONFIG_DIR" not in desktop:
         fail("RustyFiles add-on data must survive version replacement and respect isolated config roots")

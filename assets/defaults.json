@@ -16,6 +16,8 @@
   "Behavior.AlwaysOnTop": 1,
   "Behavior.PillZOrderMode": "topmost",
   "Behavior.OverlapHideMode": "main-info",
+  "Behavior.InteractionLock": false,
+  "Behavior.InteractionUnlockDelayMs": 1000,
   "Behavior.ExpandOnHover": true,
   "Behavior.AutoHideIdleSeconds": "15",
   "Behavior.AutoHideFullscreen": 1,

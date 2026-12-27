@@ -53,6 +53,43 @@ int wmain(int argc, wchar_t** argv) {
               PillShouldHideEntireCapsule(PillZOrderMode::HideOnOverlap,OverlapHideMode::WholeCapsule,true) &&
               !PillShouldHideEntireCapsule(PillZOrderMode::HideOnOverlap,OverlapHideMode::MediaInfo,true),
           "overlap hide scope distinguishes whole capsule from partial media/info hiding");
+    check(PillInteractionLockEnabled(true,PillZOrderMode::AlwaysOnTop) &&
+              !PillInteractionLockEnabled(true,PillZOrderMode::Automatic) &&
+              !PillInteractionLockEnabled(true,PillZOrderMode::HideOnOverlap),
+          "click-through interaction lock is effective only in always-on-top mode");
+    {
+        PillInteractionLockState state;
+        check(PillInteractionIsLocked(true,true,10.0,1000,state) &&
+                  PillInteractionIsLocked(true,true,10.999,1000,state) &&
+                  !PillInteractionIsLocked(true,true,11.0,1000,state) &&
+                  !PillInteractionIsLocked(true,true,12.0,1000,state),
+              "interaction lock passes clicks until the configured hover dwell, then unlocks until leave");
+        check(PillInteractionIsLocked(true,false,12.1,1000,state) &&
+                  PillInteractionIsLocked(true,true,12.2,1000,state) &&
+                  !PillInteractionIsLocked(false,true,12.3,1000,state),
+              "leaving relocks and restarts the dwell while disabling lock restores interaction");
+        state = {};
+        check(PillInteractionIsLocked(true,true,20.0,1,state) &&
+                  !PillInteractionIsLocked(true,true,20.25,1,state) &&
+                  PillInteractionIsLocked(true,false,21.0,9000,state) &&
+                  PillInteractionIsLocked(true,true,21.1,9000,state) &&
+                  PillInteractionIsLocked(true,true,26.099,9000,state) &&
+                  !PillInteractionIsLocked(true,true,26.1,9000,state),
+              "interaction unlock dwell clamps to 250 ms–5000 ms");
+    }
+    {
+        const auto settingsBeforeLock=g_portSettingsJson;
+        SharedJson::Json enabled;enabled.type=SharedJson::Json::Type::Bool;enabled.b=true;
+        SharedJson::Json delay;delay.type=SharedJson::Json::Type::Number;delay.num=1375;
+        for(auto& [key,value]:g_portSettingsJson.obj) {
+            if(key=="Behavior.InteractionLock") value=enabled;
+            else if(key=="Behavior.InteractionUnlockDelayMs") value=delay;
+        }
+        LoadSettings();
+        check(CurrentSettings()->interactionLock&&CurrentSettings()->interactionUnlockDelayMs==1375,
+              "interaction lock and dwell delay load from the persisted settings types");
+        g_portSettingsJson=settingsBeforeLock;LoadSettings();
+    }
     check(PillAlphaForTransparency(0)==1.0f && PillAlphaForTransparency(25)==0.75f &&
               PillAlphaForTransparency(100)==0.0f && PillAlphaForTransparency(140)==0.0f,
           "higher user-facing transparency always yields lower surface alpha");

@@ -18,7 +18,7 @@ Win Island runs as a standalone Windows desktop program. It does not require Win
 - Time, date, Chinese lunar calendar and holiday information, including an expanded holiday card and custom dates.
 - System overview, weather, transfer and clipboard modules, subject to Windows capabilities, permissions, and settings.
 - Chinese and English UI, with installed-font dropdowns and configurable appearance and layout.
-- Window ordering can be automatic, always-on-top, or hide-on-overlap. Main-pill transparency is independent of window order: a larger value means more transparency. Hide mode can hide the whole island, main-pill information, or media information.
+- Window ordering can be automatic, always-on-top, or hide-on-overlap. An optional click-through lock sends pointer clicks to the app below and temporarily unlocks after a configurable 250–5000 ms hover dwell. Main-pill transparency is independent of window order: a larger value means more transparency. Hide mode can hide the whole island, main-pill information, or media information.
 - An optional local plugin catalog entry for RustyFiles. It is opt-in and not required to run Win Island.
 
 ## Download and run

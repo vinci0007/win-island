@@ -8247,6 +8247,31 @@ constexpr bool PillShouldHideEntireCapsule(PillZOrderMode mode,OverlapHideMode s
     return PillShouldHideForOverlap(mode,overlap) && scope==OverlapHideMode::WholeCapsule;
 }
 
+constexpr bool PillInteractionLockEnabled(bool enabled, PillZOrderMode mode) {
+    return enabled && mode == PillZOrderMode::AlwaysOnTop;
+}
+
+struct PillInteractionLockState {
+    double hoverStartedAt = -1.0;
+    bool temporarilyUnlocked = false;
+};
+
+bool PillInteractionIsLocked(bool enabled, bool hovered, double now, int unlockDelayMs,
+                             PillInteractionLockState& state) {
+    if (!enabled) {
+        state = {};
+        return false;
+    }
+    if (!hovered) {
+        state = {};
+        return true;
+    }
+    if (state.hoverStartedAt < 0.0) state.hoverStartedAt = now;
+    const int delay = std::clamp(unlockDelayMs, 250, 5000);
+    if (now - state.hoverStartedAt >= delay / 1000.0) state.temporarilyUnlocked = true;
+    return !state.temporarilyUnlocked;
+}
+
 std::wstring GetStringSettingCopy(PCWSTR name);
 constexpr float PillAlphaForTransparency(int transparency) {
     return (100-std::clamp(transparency,0,100))/100.0f;
@@ -8416,6 +8441,8 @@ struct Settings {
     bool mediaTabLyrics = false;   // lyrics side panel in the expanded media tab
     int autoHideIdleSeconds = 0;
     bool autoHideFullscreen = true;
+    bool interactionLock = false;
+    int interactionUnlockDelayMs = 1000;
     bool borderMergedMode = false;
     bool unhideOnHover = true;
     bool alwaysOnTop = false; // derived from pillZOrderMode; legacy compatibility
@@ -9402,6 +9429,7 @@ SharedState g_state;
 std::atomic<uint64_t> g_artGenerationCounter = 0;
 
 HWND g_hwnd = nullptr;
+bool g_overlayClickThrough = false;
 std::atomic<double> g_ignoreClipboardUntil{0.0};
 std::atomic<DWORD> g_ownClipboardSeq{0}; // Skip changes made by the mod.
 HANDLE g_stopEvent = nullptr;
@@ -12180,6 +12208,8 @@ void LoadSettings() {
     const std::wstring holdSec = GetStringSettingCopy(L"Behavior.ExpandHoldSeconds");
     next.expandHoldSeconds = holdSec.empty() ? 3 : ClampInt(_wtoi(holdSec.c_str()), 0, 30);
     next.unhideOnHover = Wh_GetIntSetting(L"Behavior.UnhideOnHover") != 0;
+    next.interactionLock = PortGetBoolSetting(L"Behavior.InteractionLock", false);
+    next.interactionUnlockDelayMs = ClampInt(PortGetIntSetting(L"Behavior.InteractionUnlockDelayMs", 1000), 250, 5000);
     const std::wstring zOrderMode = GetStringSettingCopy(L"Behavior.PillZOrderMode");
     next.pillZOrderMode=ResolvePillZOrderMode(zOrderMode,Wh_GetIntSetting(L"Behavior.AlwaysOnTop")!=0);
     next.alwaysOnTop=next.pillZOrderMode==PillZOrderMode::AlwaysOnTop;
@@ -22605,6 +22635,7 @@ void SetClickThrough(HWND hwnd, bool clickThrough) {
     LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
     const bool has = (exStyle & WS_EX_TRANSPARENT) != 0;
     if (clickThrough == has) {
+        g_overlayClickThrough = clickThrough;
         return;
     }
 
@@ -22615,6 +22646,7 @@ void SetClickThrough(HWND hwnd, bool clickThrough) {
     }
 
     SetWindowLongPtrW(hwnd, GWL_EXSTYLE, exStyle);
+    g_overlayClickThrough = clickThrough;
     SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
 
@@ -37444,6 +37476,7 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
 
         case WM_NCHITTEST: {
+            if (g_overlayClickThrough) return HTTRANSPARENT;
             POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
             ScreenToClient(hwnd, &pt);
 
@@ -38603,6 +38636,7 @@ DWORD WINAPI RenderThreadProc(void*) {
     bool wasManuallyHidden = false;
     bool wasAutoHiddenParked = false;
     bool parkedForFullscreen = false;
+    PillInteractionLockState interactionLockState;
 
     static double lastInteractionTime = NowSeconds();
     while (WaitForSingleObject(g_stopEvent, 0) == WAIT_TIMEOUT) {
@@ -38890,6 +38924,11 @@ DWORD WINAPI RenderThreadProc(void*) {
         if (g_trayDragOver.load(std::memory_order_relaxed)) {
             hover = true;
         }
+        const bool interactionLockEnabled = PillInteractionLockEnabled(
+            frameSettings->interactionLock, frameSettings->pillZOrderMode);
+        const bool interactionLocked = PillInteractionIsLocked(
+            interactionLockEnabled, hover, now, frameSettings->interactionUnlockDelayMs,
+            interactionLockState);
 
         static HWND overlapWindow=nullptr;
         static double nextOverlapScan=0.0;
@@ -39283,7 +39322,8 @@ DWORD WINAPI RenderThreadProc(void*) {
         }
         const bool ctrlHoverCT = hover && ctrlHeld && !pickingTab && !g_lookupUi.open;
 
-        SetClickThrough(hwnd, (primary.kind == IslandKind::Idle && !draggingOrHover && !pinned) ||
+        SetClickThrough(hwnd, interactionLocked ||
+                                  (primary.kind == IslandKind::Idle && !draggingOrHover && !pinned) ||
                                   stripActive || ctrlHoverCT);
         RouteDashboardWheel(hover && !stripActive && !ctrlHoverCT && !fullscreenSuppressed &&
                             !g_lookupUi.open && (isHoverExpanded || pinned || g_clickExpanded.load()) &&
@@ -40604,6 +40644,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         return 0;
     }
     if (uninstall) {
+        // Ask a running instance of this exact profile to stop before the host
+        // removes its version directory. RustyFiles still waits for the process
+        // and performs its own folder cleanup after this command returns.
+        HANDLE running = OpenEventW(EVENT_MODIFY_STATE, FALSE, quitEventName.c_str());
+        if (running) { SetEvent(running); CloseHandle(running); }
         // Remove only the startup entry owned by this exact executable/profile;
         // never touch another Win Island installation or an unrelated entry.
         const bool startupOk = !DesktopIntegration::StartupEnabled() || DesktopIntegration::SetStartup(false);

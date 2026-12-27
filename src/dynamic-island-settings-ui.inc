@@ -15,7 +15,7 @@ constexpr UINT kUiSyncDone=WM_APP+321;
 enum class UiRole { Note, Label, Input, Combo, Color, Switch, Action, List };
 constexpr int kUiWeatherModule=370,kUiTransferModule=371,kUiClipboardModule=372;
 constexpr int kUiHolidayTab=338,kUiCatalogEnable=360,kUiCatalogDisable=361,kUiCatalogStatus=362;
-constexpr int kUiPillZMode=380,kUiOverlapHideMode=381,kUiPillTransparency=382,kUiStartup=383,kUiIdleHide=384,kUiGlobalFont=385,kUiVersion=386,kUiFollowRustyFilesLook=387;
+constexpr int kUiPillZMode=380,kUiOverlapHideMode=381,kUiPillTransparency=382,kUiStartup=383,kUiIdleHide=384,kUiGlobalFont=385,kUiVersion=386,kUiFollowRustyFilesLook=387,kUiInteractionLock=388,kUiInteractionUnlockDelay=389;
 constexpr UiTabOption kUiPillZModes[]={{L"自动：有重叠时让前台软件优先，鼠标悬停时置顶",L"auto"},{L"置顶：始终显示在其他窗口上方",L"topmost"},{L"重叠时自动隐藏",L"hide-overlap"}};
 constexpr UiTabOption kUiOverlapHideModes[]={{L"全部收起",L"all"},{L"只隐藏主胶囊信息",L"main-info"},{L"只隐藏媒体信息",L"media-info"}};
 constexpr UiTabOption kUiContents[]={{L"节日倒计时",L"holiday"},{L"时间行",L"time"},{L"天气",L"weather"},{L"硬件",L"hardware"},{L"总网速",L"network"},{L"传输任务（不是总网速）",L"transfer"}};
@@ -43,7 +43,7 @@ struct SettingsUiState{
         {L"节日与重要日期",L"倒计时、地区节日、自定义日期与联网同步"},{L"媒体与音乐可视化",L"主信息保留、媒体来源、真实频谱样式"},
         {L"歌词排版与颜色",L"上句 / 当前 / 下句颜色，长句滚动或胶囊加宽"},{L"通知与软件来源",L"发现后默认允许，按精确名称屏蔽"},
         {L"展开行为与卡片顺序",L"离岛倒计时，卡片排序"},{L"媒体来源顺序",L"刷新已发现来源与保存选择顺序"},
-        {L"窗口层级与重叠",L"窗口层级、通用透明度与重叠时隐藏"}}};
+        {L"窗口层级与重叠",L"窗口层级、透明度、点击穿透锁定与 RustyFiles 外观"}}};
 };
 SettingsUiState g_settingsUi;
 #include "dynamic-island-settings-strings.inc"
@@ -117,6 +117,8 @@ bool UiBool(PCWSTR key,bool fallback){std::lock_guard lock(g_portSettingsMutex);
 Settings UiReadModel(){
     Settings m;m.language=UiSettingString(L"Modules.Language",L"zh");m.weatherCity=UiSettingString(L"Modules.WeatherCity",L"Shanghai");
     m.followRustyFilesLook=UiBool(L"Themes.FollowRustyFilesLook",true);
+    m.interactionLock=UiBool(L"Behavior.InteractionLock",false);
+    m.interactionUnlockDelayMs=ClampInt(PortGetIntSetting(L"Behavior.InteractionUnlockDelayMs",1000),250,5000);
     m.fontFamily=GetStringSettingWithFallback(L"Themes.FontFamily",L"Appearance.FontFamily");m.notchStyle=UiSettingString(L"Appearance.ShapeStyle",L"notch")==L"notch";
     m.hardwareMonitorInPill=UiBool(L"Modules.HardwareMonitorInPill",false);
     m.mainPillHardwareCpu=UiBool(L"Modules.MainPillHardwareCpu",m.hardwareMonitorInPill);m.mainPillHardwareRam=UiBool(L"Modules.MainPillHardwareRam",m.hardwareMonitorInPill);
@@ -375,6 +377,8 @@ void UiBuildCategory(HWND root,int index){auto& category=g_settingsUi.categories
         const auto transparency=std::to_wstring(Wh_GetIntValue(L"PillTransparencyOverride",-1)>=0?Wh_GetIntValue(L"PillTransparencyOverride",-1):ConfiguredPillTransparency());
         UiCombo(root,kUiPillZMode,L"窗口层级模式",kUiPillZModes,std::size(kUiPillZModes),zMode,y);
         UiCombo(root,kUiOverlapHideMode,L"重叠时隐藏范围",kUiOverlapHideModes,std::size(kUiOverlapHideModes),hideMode,y);
+        UiCheck(root,kUiInteractionLock,L"锁定灵动岛点击穿透（点击操作下层窗口）",m.interactionLock,y);
+        UiEdit(root,kUiInteractionUnlockDelay,L"停留多久后临时解锁 · 毫秒（250–5000）",std::to_wstring(m.interactionUnlockDelayMs),y,true);
         UiCheck(root,kUiFollowRustyFilesLook,L"跟随 RustyFiles 外观（look.json）",m.followRustyFilesLook,y);
         UiLabel(root,L"只影响由 RustyFiles 启动并提供 look.json 的插件实例；关闭后使用 Win Island 本地主题、字体、字号和材质。",y,56);
         UiEdit(root,kUiPillTransparency,L"主胶囊透明度 · %",transparency,y,true);
@@ -427,6 +431,8 @@ bool SaveSettingsUi(HWND root){
            !string(L"Behavior.OverlapHideMode",UiComboValue(root,kUiOverlapHideMode,L"all"))||
            !number(L"Themes.PillTransparency",UiNumber(root,kUiPillTransparency,0,0,100))||
            !boolean(L"Behavior.AlwaysOnTop",selected==L"topmost")||
+           !boolean(L"Behavior.InteractionLock",UiChecked(root,kUiInteractionLock))||
+           !number(L"Behavior.InteractionUnlockDelayMs",UiNumber(root,kUiInteractionUnlockDelay,1000,250,5000))||
            !boolean(L"Themes.FollowRustyFilesLook",UiChecked(root,kUiFollowRustyFilesLook)))return false;
     }
     if(!SharedJson::ParseJson(json,&current)||!PortWriteAtomic(g_portSettingsPath,json))return false;
