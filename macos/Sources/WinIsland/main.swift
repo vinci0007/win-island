@@ -208,6 +208,8 @@ private extension JSONEncoder {
     }
 }
 
+private enum MediaAction { case previous, next, play, pause }
+
 private struct IslandView: View {
     @ObservedObject var model: IslandModel
     let controller: IslandController
@@ -230,9 +232,9 @@ private struct IslandView: View {
                 Spacer(minLength: 3)
                 if !model.expanded, model.settings.showDate { Text(model.dateText).foregroundStyle(model.look.secondary).font(.system(size: 10)) }
                 if model.expanded {
-                    Button { controller.mediaCommand(.previousTrack) } label: { Image(systemName: "backward.fill") }
+                    Button { controller.mediaCommand(.previous) } label: { Image(systemName: "backward.fill") }
                     Button { controller.mediaCommand(model.isPlaying ? .pause : .play) } label: { Image(systemName: model.isPlaying ? "pause.fill" : "play.fill") }
-                    Button { controller.mediaCommand(.nextTrack) } label: { Image(systemName: "forward.fill") }
+                    Button { controller.mediaCommand(.next) } label: { Image(systemName: "forward.fill") }
                     Button { controller.showSettings() } label: { Image(systemName: "gearshape.fill") }
                 }
             }
@@ -350,13 +352,15 @@ private final class IslandController: NSObject, NSApplicationDelegate {
 
     func closeSettings() { settingsWindow?.close() }
 
-    func mediaCommand(_ command: MPRemoteCommand) {
+    func mediaCommand(_ action: MediaAction) {
         let center = MPRemoteCommandCenter.shared()
-        let event = MPRemoteCommandEvent(command: command)
-        if command === center.previousTrackCommand { _ = center.previousTrackCommand.perform(event) }
-        else if command === center.nextTrackCommand { _ = center.nextTrackCommand.perform(event) }
-        else if command === center.playCommand { _ = center.playCommand.perform(event) }
-        else if command === center.pauseCommand { _ = center.pauseCommand.perform(event) }
+        let event = MPRemoteCommandEvent()
+        switch action {
+        case .previous: _ = center.previousTrackCommand.perform(event)
+        case .next: _ = center.nextTrackCommand.perform(event)
+        case .play: _ = center.playCommand.perform(event)
+        case .pause: _ = center.pauseCommand.perform(event)
+        }
         model.refreshNowPlaying()
     }
 
