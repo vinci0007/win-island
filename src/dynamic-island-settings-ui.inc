@@ -115,7 +115,7 @@ bool ReplaceOrAddJsonValue(std::string& json, std::string_view key, const std::s
 std::wstring UiSettingString(PCWSTR key,PCWSTR fallback=L""){auto value=GetStringSettingCopy(key);return value.empty()?std::wstring(fallback):value;}
 bool UiBool(PCWSTR key,bool fallback){std::lock_guard lock(g_portSettingsMutex);const auto* v=g_portSettingsJson.Get(PortUtf8(key));if(!v)return fallback;if(v->type==SharedJson::Json::Type::Bool)return v->b;if(v->type==SharedJson::Json::Type::Number)return v->num!=0;return fallback;}
 Settings UiReadModel(){
-    Settings m;m.language=UiSettingString(L"Modules.Language",L"zh");m.weatherCity=UiSettingString(L"Modules.WeatherCity",L"Shanghai");
+    Settings m;m.language=UiSettingString(L"Modules.Language",L"zh");m.weatherCity=UiSettingString(L"Modules.WeatherCity",L"");
     m.followRustyFilesLook=UiBool(L"Themes.FollowRustyFilesLook",true);
     m.interactionLock=UiBool(L"Behavior.InteractionLock",false);
     m.interactionUnlockDelayMs=ClampInt(PortGetIntSetting(L"Behavior.InteractionUnlockDelayMs",1000),250,5000);

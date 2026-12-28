@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- Privacy hotfix: new profiles no longer contain a preset weather city. Weather, in-pill weather, synchronized lyrics and notification banners are off by default; they do not contact external services or display captured notifications until the user enables the relevant feature. Existing user settings are not overwritten.
+- macOS documentation now describes the arm64-only build and clearly limits media controls to Win Island's local display state; the v0.1.3 tag and assets remain unchanged.
+
 ## 0.1.3
 
 - Added an optional click-through interaction lock for the topmost island. While locked, pointer input passes to the app underneath; hovering for the configured 250–5000 ms delay temporarily unlocks the island until the pointer leaves. It is off by default.

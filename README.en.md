@@ -1,6 +1,6 @@
 # Win Island
 
-**Standalone Windows desktop island** · Windows x64 · `0.1.3` · MIT
+**Standalone Windows desktop island** · Windows x64 · `0.1.4` · MIT
 
 Win Island is an independent derivative of [Dynamic Island for Windows](https://github.com/devcode90/Dynamic-Island-for-Windows), originally created by **Himanshu (devcode90)**. The upstream MIT license, copyright notice, and project snapshot are retained in [`LICENSE`](LICENSE), [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md), and [`upstream/`](upstream/). Win Island is not an upstream release and is not endorsed by the original author.
 
@@ -23,7 +23,7 @@ Win Island runs as a standalone Windows desktop program. It does not require Win
 
 ## Download and run
 
-1. Download `win-island-<version>-x64.zip` from [Releases](https://github.com/vinci0007/win-island/releases).
+1. Download `win-island-0.1.4-x64.zip` from [Releases](https://github.com/vinci0007/win-island/releases).
 2. Extract the **entire** ZIP to a writable folder. Do not launch from the archive preview.
 3. Run `win-island.exe`. A normal portable launch creates `settings.json`, `runtime-values.json` and logs beside the EXE. When started by RustyFiles AddOns, the app stores its cross-version profile in `%APPDATA%\\WinIsland` so a host upgrade cannot delete it. Do not commit personal runtime data. For a portable folder with a legacy `data/` directory, missing files are copied without overwriting same-named files; the old directory is kept as a backup. The Settings page lets the current Windows user opt into launch at sign-in.
 4. Before upgrading a portable copy, exit the app and back up its EXE-local `settings.json` and runtime data. RustyFiles may replace an add-on's version folder; its settings instead live in `%APPDATA%\\WinIsland` and survive version-folder removal. The project has no separate installer.
@@ -31,10 +31,10 @@ Win Island runs as a standalone Windows desktop program. It does not require Win
 Each release includes a SHA-256 file. In PowerShell, compare its value with:
 
 ```powershell
-Get-FileHash .\win-island-0.1.3-x64.zip -Algorithm SHA256
+Get-FileHash .\win-island-0.1.4-x64.zip -Algorithm SHA256
 ```
 
-The macOS Release also contains `win-island-0.1.3-macos.zip` with a native `WinIsland.app`. It provides the floating island, now-playing information, in-app playback-state actions, shared look following, settings persistence and the click-through interaction lock; those playback actions change only Win Island's displayed state and do not claim to control arbitrary external players. DirectWrite, WinRT, DWM, Windows registry startup and Windows hardware providers are not part of the macOS backend. The Linux Release remains a source archive and contains no executable.
+The macOS Release also contains `win-island-0.1.4-macos.zip`, an arm64-only native `WinIsland.app` (minimum macOS 13). It has a prototype media-status display; system-wide now-playing access is not verified, and its buttons change only Win Island's local display state rather than controlling external players. It also provides shared look following, settings persistence and a prototype click-through lock. DirectWrite, WinRT, DWM, Windows registry startup and Windows hardware providers are not part of the macOS backend. The Linux Release remains a source archive and contains no executable.
 
 The Windows release is unsigned and may show a SmartScreen warning. Download only from this repository's Releases and verify the checksum first.
 
@@ -65,7 +65,7 @@ RustyFiles manages its add-on list in the upstream [`addons.json`](https://githu
 
 ### Win Island readiness
 
-Win Island now has a public source repository, MIT license, tagged v0.1.3 Release, CI-built x64 ZIP and a separate native macOS package; `win-island.exe` is at the Windows ZIP root. It includes SVG/PNG/ICO branding and synthetic screenshots. `RUSTYFILES_LOOK` startup/live following, palette fields, opaque black semantics, native Mica/Mica Alt fallback, the Settings opt-out and the topmost click-through lock are implemented; see [the RustyFiles PR notes](docs/RUSTYFILES-PR.md) for visual limitations. The v0.1.3 Windows package stores the standard RustyFiles profile under `%APPDATA%\\WinIsland`, scopes the add-on process identity to that profile and safely copies old data; the macOS package is a separate app, not a Windows RustyFiles add-on. A copied RustyFiles 1.3.4 host on Windows 10 Pro build 26300 rehearsed the basic Install/Open/Remove path with an earlier candidate, but the current v0.1.3 package still needs a clean full host run. Maintainer acceptance, a VirusTotal report, a complete compositor visual matrix and a usable upstream pinned-test toolchain remain outstanding; local regressions and source CI do not claim to replace them.
+Win Island has a public source repository, MIT license, tagged v0.1.3 Release, CI-built x64 ZIP and a separate arm64-only native macOS package; `win-island.exe` is at the Windows ZIP root. It includes SVG/PNG/ICO branding and synthetic screenshots. `RUSTYFILES_LOOK` live following, palette fields, opaque-black semantics, native Mica/Mica Alt fallback, Settings opt-out and the topmost click-through lock are implemented; see [the RustyFiles PR notes](docs/RUSTYFILES-PR.md) for limitations. Clean isolated v0.1.3 Install/Open/`--uninstall`/Remove passed, but upgrade, current live manager refresh and complete real-input/compositor acceptance remain open. The exact package is side-by-side in the live portable RustyFiles data tree; its first-run profile disables network/media/notification features and was directly launched, but the existing host has not refreshed the catalog through its manager UI. The latest immutable public binary is v0.1.3; v0.1.4 is a source hotfix candidate awaiting fresh CI and tag Release. Its defaults clear the weather city and keep weather, synchronized lyrics and notification banners disabled until enabled in Settings. The v0.1.3 tag and assets remain unchanged. Maintainer acceptance, VirusTotal and the upstream pinned test remain outstanding.
 
 
 ## Build and test

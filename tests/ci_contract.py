@@ -24,10 +24,18 @@ def main() -> None:
     version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         fail("VERSION is not semantic-version shaped")
-    if version != "0.1.3":
-        fail(f"VERSION must be 0.1.3 for this release line, got {version!r}")
+    if version != "0.1.4":
+        fail(f"VERSION must be 0.1.4 for this release line, got {version!r}")
 
     defaults = json.loads((ROOT / "assets" / "defaults.json").read_text(encoding="utf-8-sig"))
+    if defaults.get("Modules.Weather") != 0 or defaults.get("Modules.WeatherCity") != "":
+        fail("fresh profiles must not request weather or include a preset city")
+    if defaults.get("Modules.WeatherInPill") != 0 or defaults.get("Modules.MainPillShowWeather") is not False:
+        fail("weather UI must be off until the user enables it")
+    if defaults.get("Modules.Lyrics") is not False or defaults.get("Modules.MediaTabLyrics") is not False:
+        fail("network-backed lyrics must be off in fresh profiles")
+    if defaults.get("Modules.NotificationBanners") is not False:
+        fail("notification banners must be opt-in for fresh profiles")
     if defaults.get("Themes.FollowRustyFilesLook") is not True:
         fail("fresh defaults must follow RustyFiles look.json")
     if defaults.get("Behavior.InteractionLock") is not False or defaults.get("Behavior.InteractionUnlockDelayMs") != 1000:
@@ -53,6 +61,8 @@ def main() -> None:
     if "SetClickThrough(hwnd, interactionLocked ||" not in cpp:
         fail("interaction lock does not feed the real overlay click-through path")
     ui = (ROOT / "src" / "dynamic-island-settings-ui.inc").read_text(encoding="utf-8")
+    if 'UiSettingString(L"Modules.WeatherCity",L"")' not in ui:
+        fail("the Settings UI must keep the weather city blank for a fresh profile")
     if "kUiFollowRustyFilesLook" not in ui or 'boolean(L"Themes.FollowRustyFilesLook"' not in ui:
         fail("RustyFiles look opt-out must be visible and persist from Settings")
     if "kUiInteractionLock" not in ui or 'boolean(L"Behavior.InteractionLock"' not in ui:

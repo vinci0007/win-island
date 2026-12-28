@@ -1,6 +1,6 @@
 # Win Island
 
-**Windows 灵动岛独立版** · Windows x64 · `0.1.3` · MIT
+**Windows 灵动岛独立版** · Windows x64 · `0.1.4` · MIT
 
 Win Island 是对 [Dynamic Island for Windows](https://github.com/devcode90/Dynamic-Island-for-Windows) 的独立二次开发。上游由 **Himanshu（devcode90）** 创作，原始 MIT 许可证、版权声明及项目文件保存在 [`LICENSE`](LICENSE)、[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) 和 [`upstream/`](upstream/) 中。Win Island 不是原作者发布的版本，也不代表其背书。
 
@@ -23,14 +23,14 @@ Win Island 从独立 Windows 桌面程序运行，不需要 Windhawk 注入、Ru
 
 ## 下载与运行
 
-1. 从 [Releases](https://github.com/vinci0007/win-island/releases) 下载 Windows 的 `win-island-版本号-x64.zip`。
+1. 从 [Releases](https://github.com/vinci0007/win-island/releases) 下载 Windows 的 `win-island-0.1.4-x64.zip`。
 2. 将 ZIP **完整解压到可写目录**，不要从压缩包预览中启动。
 3. 运行 `win-island.exe`。普通便携启动会在 EXE 同一目录创建 `settings.json`、`runtime-values.json` 和日志等运行数据；由 RustyFiles AddOns 启动的版本会把跨版本配置放在 `%APPDATA%\\WinIsland`，避免宿主升级删除配置。不要把个人运行数据提交到仓库。若普通便携目录已有旧版 `data/`，启动时只复制缺少的文件，不覆盖同名配置，旧目录保留作为备份。设置页可选择当前 Windows 用户是否登录后自动启动。
 4. 更新前退出程序，并备份便携版 EXE 旁的 `settings.json`、运行数据和个人配置。RustyFiles AddOn 的版本目录可由宿主替换；其设置存放在 `%APPDATA%\\WinIsland`，不会随插件版本目录删除。程序没有独立安装器。
 
-macOS Release 还包含 `win-island-0.1.3-macos.zip`，内含原生 `WinIsland.app`。它提供浮动岛、系统正在播放信息、应用内播放状态操作、共享 look 跟随、设置保存及点击穿透锁；这些播放操作只改变 Win Island 自己显示的状态，不声称控制任意外部播放器。DirectWrite、WinRT、DWM、Windows 注册表启动项和 Windows 硬件提供者不属于 macOS 后端。Linux Release 仍是源码归档，不包含可执行程序。
+macOS Release 还包含 `win-island-0.1.4-macos.zip`，内含最低 macOS 13 的 arm64 原生 `WinIsland.app`。它带有原型级媒体状态显示；系统级“正在播放”读取尚未验证，按钮只更改 Win Island 自身状态，不控制外部播放器。另提供共享 look 跟随、设置保存和原型级点击穿透锁。DirectWrite、WinRT、DWM、Windows 注册表启动项和 Windows 硬件提供者不属于 macOS 后端。Linux Release 仍是源码归档，不包含可执行程序。
 
-Release 包含 SHA-256 文件。PowerShell 可通过 `Get-FileHash .\win-island-0.1.3-x64.zip -Algorithm SHA256` 核对下载值。Windows 发行包未签名，首次运行可能出现 SmartScreen 提示；只从本仓库 Releases 获取并先核对校验值。
+Release 包含 SHA-256 文件。PowerShell 可通过 `Get-FileHash .\win-island-0.1.4-x64.zip -Algorithm SHA256` 核对下载值。Windows 发行包未签名，首次运行可能出现 SmartScreen 提示；只从本仓库 Releases 获取并先核对校验值。
 
 ## Linux 后续支持计划
 
@@ -59,7 +59,7 @@ RustyFiles 当前通过主仓库 [`addons.json`](https://github.com/gelenmedya/r
 
 ### Win Island 当前状态
 
-已具备公开源码、MIT 许可、v0.1.3 标签 Release、CI 构建的 x64 ZIP 和独立原生 macOS 包；`win-island.exe` 位于 Windows ZIP 根目录。它包含 SVG/PNG/ICO 品牌资源和合成截图。`RUSTYFILES_LOOK` 启动及运行时跟随、调色板字段、不透明 black、原生 Mica/Mica Alt 回退、Settings opt-out 和置顶点击穿透锁均已实现，具体视觉限制见 [RustyFiles PR 说明](docs/RUSTYFILES-PR.md)。v0.1.3 的 Windows 包已把标准 RustyFiles profile 放到 `%APPDATA%\\WinIsland`，按 profile 隔离插件进程身份并安全复制旧配置；macOS 包是独立应用，不是 Windows RustyFiles 插件。Windows 10 Pro build 26300 / RustyFiles 1.3.4 的复制宿主演练已验证历史候选的基础 Install/Open/Remove 路径，但正式 v0.1.3 仍需要从干净状态重复当前包的完整宿主流程。当前仍缺维护者验收、VirusTotal 报告、完整 compositor 视觉矩阵及上游 pinned test 的可用工具链；这些未被本地回归或 CI 源码检查冒充为已完成。
+已具备公开源码、MIT 许可、v0.1.3 标签 Release、CI 构建的 x64 ZIP 和单独 arm64 原生 macOS 包；`win-island.exe` 位于 Windows ZIP 根目录。包含 SVG/PNG/ICO 品牌资源和合成截图。`RUSTYFILES_LOOK` 启动及运行时跟随、调色板字段、不透明 black、原生 Mica/Mica Alt 回退、Settings opt-out 和置顶点击穿透锁均已实现，具体视觉限制见 [RustyFiles PR 说明](docs/RUSTYFILES-PR.md)。正式 v0.1.3 包已在干净隔离宿主完成 Install/Open/`--uninstall`/Remove，但未完成升级或完整真实输入/compositor 矩阵。精确正式包也已并排部署到现用 portable RustyFiles 的 data 树，并创建关闭网络/媒体/通知功能的独立 `%APPDATA%\\WinIsland` profile；直接启动成功，但现有宿主尚未通过管理界面刷新新清单。最新公开二进制仍为 v0.1.3；v0.1.4 是等待新 CI 和 tag Release 的源码热修候选：新 profile 清空天气城市，并默认关闭天气、同步歌词和通知横幅。v0.1.3 标签与资产保持不变。维护者验收、VirusTotal 和上游 pinned test 仍待完成。
 
 
 ## 构建与测试

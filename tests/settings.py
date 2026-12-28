@@ -76,7 +76,7 @@ try:
  select(100,1)
  test(text(360)=='Enable local card…' and 'executable' in text(362),'catalog controls and scope are localized')
  test(text(2005)=='Music & video' and text(160)=='Save & apply','English labels and footer update without restart')
- test('v0.1.3' in text(386),'settings shows the running version')
+ test(f'v{(p/"VERSION").read_text(encoding="utf-8").strip()}' in text(386),'settings shows the running version')
  category(5)
  test(text(166)=='Stack media sources vertically','newly created media controls use English')
  original=u.SendMessageW(control(166),0xF0,0,0)

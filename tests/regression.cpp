@@ -305,6 +305,8 @@ int wmain(int argc, wchar_t** argv) {
           m.timeRow2.find(FormatIslandDate(today,L"dddd",L"dddd",L"en-US"))!=std::wstring::npos,
           "independent English time and full weekday formatting");
     settings.mainPillDateFormat=L"locale";settings.mainPillTimeFormat=L"24";settings.mainPillWeekdayFormat=L"long";
+    settings.weather=true;settings.weatherInPill=true;settings.mainPillShowWeather=true;
+    m=renderer.MeasureIdleStrip(state, settings, NowSeconds());
     check(m.weatherTwoRows && m.weatherWidth>0, "weather reserves a temperature row above an icon row");
     settings.mainPillUnifiedStyle=false;
     settings.mainPillColumnStyles[0].fontSizePt=18;settings.mainPillColumnStyles[0].lineSpacingPx=16;
