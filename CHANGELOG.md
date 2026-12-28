@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5
+
+- Fixed native macOS app bundle metadata so `CFBundleShortVersionString` and `CFBundleVersion` are generated from `VERSION` and checked during packaging. This corrects the v0.1.4 macOS ZIP, whose app bundle still identified itself as 0.1.3; the v0.1.4 tag and assets remain unchanged.
+
 ## 0.1.4
 
 - Privacy hotfix: new profiles no longer contain a preset weather city. Weather, in-pill weather, synchronized lyrics and notification banners are off by default; they do not contact external services or display captured notifications until the user enables the relevant feature. Existing user settings are not overwritten.

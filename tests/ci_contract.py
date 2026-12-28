@@ -24,8 +24,8 @@ def main() -> None:
     version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         fail("VERSION is not semantic-version shaped")
-    if version != "0.1.4":
-        fail(f"VERSION must be 0.1.4 for this release line, got {version!r}")
+    if version != "0.1.5":
+        fail(f"VERSION must be 0.1.5 for this release line, got {version!r}")
 
     defaults = json.loads((ROOT / "assets" / "defaults.json").read_text(encoding="utf-8-sig"))
     if defaults.get("Modules.Weather") != 0 or defaults.get("Modules.WeatherCity") != "":
@@ -102,6 +102,12 @@ def main() -> None:
     mac_source = mac_main.read_text(encoding="utf-8")
     if "interactionUnlockDelayMs" not in mac_source or "RUSTYFILES_LOOK" not in mac_source:
         fail("native macOS target must include look following and click-through settings")
+    mac_plist = (ROOT / "macos" / "Info.plist").read_text(encoding="utf-8")
+    mac_build = (ROOT / "macos" / "build.sh").read_text(encoding="utf-8")
+    if mac_plist.count("@VERSION@") != 2 or 'sed "s/@VERSION@/$version/g"' not in mac_build:
+        fail("macOS app bundle versions must be generated from VERSION")
+    if 'PlistBuddy -c \'Print :CFBundleShortVersionString\'' not in mac_build or 'PlistBuddy -c \'Print :CFBundleVersion\'' not in mac_build:
+        fail("macOS packaging must validate both bundle version fields")
 
     for script in (ROOT / "scripts").glob("*.py"):
         result = subprocess.run([sys.executable, "-m", "py_compile", str(script)], cwd=ROOT)

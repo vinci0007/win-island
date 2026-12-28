@@ -1,0 +1,26 @@
+{
+  "id": "win-island",
+  "name": "Win Island",
+  "version": "0.1.5",
+  "license": "MIT",
+  "by": "community",
+  "author": "vinci0007 (derived from devcode90)",
+  "experimental": true,
+  "source": "https://github.com/vinci0007/win-island",
+  "files": {
+    "x64": {
+      "url": "https://github.com/vinci0007/win-island/releases/download/v0.1.5/win-island-0.1.5-x64.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "size": 1715568
+    }
+  },
+  "uninstall": "--uninstall",
+  "icon": "https://raw.githubusercontent.com/vinci0007/win-island/v0.1.5/assets/win-island-logo.png",
+  "summary": "A standalone Windows dynamic island for media, lyrics, notifications and desktop information.",
+  "description": "Win Island is an independent Windows x64 desktop overlay derived from Dynamic Island for Windows. It shows media controls, synchronized lyrics, weather, notifications, hardware and network information without injecting into RustyFiles or requiring Windhawk. It accepts RustyFiles' --theme and --lang arguments, reads RUSTYFILES_LOOK/look.json and follows supported look changes while running; unsupported HyperGlass falls back to the native Acrylic path. Optional network destinations are weather services, lyric services, optional holiday-calendar synchronization, Quick Lookup dictionary/Wikipedia/Wiktionary services, optional Shazam song recognition, the user's localhost LX Music interface, and the RustyFiles catalog when its local catalog feature is explicitly enabled. Network-backed weather, lyrics and calendar features are disabled by default; notification banners are also opt-in. The user must enable these features to use them. It does not self-update the add-on. HKCU startup registration is opt-in. --uninstall signals the same-profile instance and removes only the exact startup value and local catalog override owned by this installation.",
+  "usage": "Install the x64 add-on and open Win Island from the AddOns page. Configure it from the island menu or Settings. In always-on-top mode, the optional interaction lock passes pointer input through to the window below and temporarily unlocks after the configured hover dwell. RustyFiles launches store settings outside the replaceable version folder under %APPDATA%\\WinIsland; an isolated host keeps its profile under its own config root. Optional online modules and startup registration must be enabled by the user.",
+  "screenshots": [
+    "https://raw.githubusercontent.com/vinci0007/win-island/v0.1.5/assets/screenshots/lyrics-karaoke.png",
+    "https://raw.githubusercontent.com/vinci0007/win-island/v0.1.5/assets/screenshots/holiday-media.png"
+  ]
+}
