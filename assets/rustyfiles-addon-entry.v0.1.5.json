@@ -10,8 +10,8 @@
   "files": {
     "x64": {
       "url": "https://github.com/vinci0007/win-island/releases/download/v0.1.5/win-island-0.1.5-x64.zip",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-      "size": 1715568
+      "sha256": "0d5e4dddd48f24669351eb2f9b27c7ec83ae0c467226537ecd4c28d00704b37a",
+      "size": 1715561
     }
   },
   "uninstall": "--uninstall",
